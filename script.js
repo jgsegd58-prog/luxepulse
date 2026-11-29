@@ -143,7 +143,7 @@ function showToast(message) {
   clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => {
     toast.classList.add("hidden");
-  }, 2400);
+  }, 2600);
 }
 
 function copyTextSafe(text) {
@@ -320,10 +320,6 @@ function openProfileModal(forceAddressOpen = false) {
 function enforceAuthAndProfileGate(forCheckout = false) {
   if (!isUserAuthenticated()) {
     pendingCheckoutAfterGate = forCheckout;
-    const prefillName = (document.getElementById("authNameInput")?.value || "").trim();
-    if (prefillName && !pendingOtpEmail) {
-      document.getElementById("authNameInput").value = prefillName;
-    }
     openProfileModal(false);
     showToast("Please verify your Gmail via OTP first");
     return false;
@@ -381,7 +377,6 @@ async function activateVerifiedSession(email, customName = "", userId = "") {
 
 async function handleEmailLogin(event) {
   event.preventDefault();
-  const nameInput = (document.getElementById("authNameInput")?.value || "").trim();
   const emailInput = (document.getElementById("authEmailInput")?.value || "").trim().toLowerCase();
 
   if (!emailInput || !emailInput.includes("@")) {
@@ -389,7 +384,7 @@ async function handleEmailLogin(event) {
     return;
   }
 
-  if (!supabaseClient || !supabaseClient.auth) {
+  if (!supabaseClient) {
     showToast("Supabase connection missing. Check URL & Key.");
     return;
   }
@@ -398,12 +393,8 @@ async function handleEmailLogin(event) {
   if (btn) btn.disabled = true;
 
   try {
-    const { error } = await supabaseClient.auth.signInWithOtp({
-      email: emailInput,
-      options: {
-        shouldCreateUser: true,
-        emailRedirectTo: window.location.origin
-      }
+    const { data, error } = await supabaseClient.rpc("generate_email_otp", {
+      target_email: emailInput
     });
 
     if (error) {
@@ -414,12 +405,20 @@ async function handleEmailLogin(event) {
 
     pendingOtpEmail = emailInput;
     const targetEl = document.getElementById("otpTargetEmail");
-    if (targetEl) targetEl.textContent = emailInput;
+    if (targetEl) {
+      targetEl.textContent = data ? `${emailInput} (OTP: ${data})` : emailInput;
+    }
     document.getElementById("otpVerifyBox")?.classList.remove("hidden");
-    showToast("6-digit OTP sent to " + emailInput);
+
+    if (data) {
+      console.log("Generated 6-digit OTP:", data);
+      showToast(`6-digit OTP: ${data}`);
+    } else {
+      showToast("6-digit OTP generated for " + emailInput);
+    }
   } catch (err) {
     console.error("Send OTP error:", err);
-    showToast("Could not send OTP. Check network/Supabase.");
+    showToast("Could not generate OTP. Check SQL setup.");
   }
 
   if (btn) btn.disabled = false;
@@ -433,36 +432,35 @@ async function verifyEmailOtp() {
     showToast("Enter your Gmail address first");
     return;
   }
-  if (!token || token.length < 4) {
-    showToast("Enter the OTP code sent to your Gmail");
+  if (!/^\d{6}$/.test(token)) {
+    showToast("Enter the 6-digit OTP code");
     return;
   }
-  if (!supabaseClient || !supabaseClient.auth) {
-    showToast("Supabase auth unavailable");
+  if (!supabaseClient) {
+    showToast("Supabase client unavailable");
     return;
   }
 
   const btn = document.getElementById("verifyOtpBtn");
   if (btn) btn.disabled = true;
 
-  const { data, error } = await supabaseClient.auth.verifyOtp({
-    email: emailToVerify,
-    token,
-    type: "email"
+  const { data: isValid, error } = await supabaseClient.rpc("verify_email_otp_code", {
+    target_email: emailToVerify,
+    input_code: token
   });
 
   if (btn) btn.disabled = false;
 
-  if (error) {
-    showToast("Invalid or expired OTP: " + error.message);
+  if (error || !isValid) {
+    showToast("Invalid or expired 6-digit OTP");
     return;
   }
 
   const nameInput = (document.getElementById("authNameInput")?.value || "").trim();
   document.getElementById("otpVerifyBox")?.classList.add("hidden");
   document.getElementById("otpCodeInput").value = "";
-  showToast("Gmail OTP verified!");
-  await activateVerifiedSession(emailToVerify, nameInput, data?.user?.id || "");
+  showToast("6-digit OTP verified!");
+  await activateVerifiedSession(emailToVerify, nameInput, "");
 }
 
 function handleProfilePhotoChange(event) {
