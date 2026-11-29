@@ -9,7 +9,6 @@ const UPI_ID = "6359442679@paytm";
 const MERCHANT_NAME = "LuxePulse";
 const ADMIN_PIN = "1234";
 
-// Apna Supabase Project URL aur Anon/Publishable Key yahan set hai
 const SUPABASE_URL = "https://ripucedednrgglbrozcx.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_IuOptncQzA6UzGE0MO-rQg_MBq2RLaE";
 
@@ -62,7 +61,7 @@ let isAdminUnlocked = false;
 let editingProductId = null;
 
 /* ================================
-   SAFE STORAGE (CART & WISHLIST)
+   SAFE STORAGE
 ================================ */
 
 function readStorage(key, fallback) {
@@ -89,6 +88,9 @@ function writeStorage(key, value) {
 let cart = readStorage("lp_cart", []);
 let wishlist = readStorage("lp_wishlist", []);
 let orderRequests = readStorage("lp_order_requests", []);
+let userProfile = readStorage("lp_user_profile", null);
+let pendingOtpEmail = "";
+let pendingCheckoutAfterGate = false;
 
 if (!Array.isArray(cart)) cart = [];
 if (!Array.isArray(wishlist)) wishlist = [];
@@ -178,6 +180,448 @@ function saveWishlist() {
 }
 
 /* ================================
+   GMAIL OTP & PROFILE GATE
+================================ */
+
+function getInitials(nameOrEmail) {
+  const clean = String(nameOrEmail || "U").trim();
+  return (clean[0] || "U").toUpperCase();
+}
+
+function isUserAuthenticated() {
+  return Boolean(userProfile && userProfile.email && userProfile.verified === true);
+}
+
+function isProfileComplete() {
+  if (!isUserAuthenticated()) return false;
+  const addr = userProfile.addressBook || {};
+  const name = (addr.name || userProfile.name || "").trim();
+  const phone = (addr.phone || "").trim();
+  const address = (addr.address || "").trim();
+  return name.length >= 2 && /^[6-9]\d{9}$/.test(phone) && address.length >= 8;
+}
+
+async function syncProfileToSupabase(profileObj) {
+  if (!supabaseClient || !profileObj?.email) return;
+  try {
+    const addr = profileObj.addressBook || {};
+    const payload = {
+      id: profileObj.id || undefined,
+      email: profileObj.email,
+      name: addr.name || profileObj.name || "",
+      phone: addr.phone || "",
+      address: addr.address || "",
+      avatar_url: profileObj.photo || "",
+      updated_at: new Date().toISOString()
+    };
+    if (!payload.id) delete payload.id;
+    await supabaseClient.from("profiles").upsert(payload, { onConflict: "email" });
+  } catch (err) {
+    console.warn("Profile cloud sync skipped:", err);
+  }
+}
+
+async function loadProfileFromSupabase(email, userId = "") {
+  if (!supabaseClient || !email) return null;
+  try {
+    const { data } = await supabaseClient
+      .from("profiles")
+      .select("*")
+      .eq("email", email)
+      .maybeSingle();
+    if (!data) return null;
+    return {
+      id: data.id || userId || "",
+      email,
+      verified: true,
+      name: data.name || email.split("@")[0],
+      photo: data.avatar_url || "",
+      addressBook: {
+        name: data.name || email.split("@")[0],
+        phone: data.phone || "",
+        address: data.address || ""
+      }
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function renderProfileHeader() {
+  const avatarEl = document.getElementById("headerAvatar");
+  const labelEl = document.getElementById("headerProfileLabel");
+  if (!avatarEl || !labelEl) return;
+
+  if (isUserAuthenticated()) {
+    const shortName = (userProfile.name || userProfile.email.split("@")[0]).split(" ")[0];
+    labelEl.textContent = shortName.slice(0, 12);
+    if (userProfile.photo) {
+      avatarEl.innerHTML = `<img src="${escapeHTML(userProfile.photo)}" alt="Profile">`;
+    } else {
+      avatarEl.textContent = getInitials(userProfile.name || userProfile.email);
+    }
+  } else {
+    avatarEl.textContent = "👤";
+    labelEl.textContent = "Login / OTP";
+  }
+}
+
+function syncProfileModalView() {
+  const authView = document.getElementById("authView");
+  const accountView = document.getElementById("accountView");
+  if (!authView || !accountView) return;
+
+  const loggedIn = isUserAuthenticated();
+  authView.classList.toggle("hidden", loggedIn);
+  accountView.classList.toggle("hidden", !loggedIn);
+
+  if (!loggedIn) return;
+
+  const name = userProfile.name || userProfile.email.split("@")[0];
+  document.getElementById("profileDisplayName").textContent = name;
+  document.getElementById("profileDisplayEmail").textContent = userProfile.email;
+
+  const imgEl = document.getElementById("profilePhotoImg");
+  const fallbackEl = document.getElementById("profilePhotoFallback");
+  if (userProfile.photo) {
+    imgEl.src = userProfile.photo;
+    imgEl.classList.remove("hidden");
+    fallbackEl.classList.add("hidden");
+  } else {
+    imgEl.classList.add("hidden");
+    fallbackEl.textContent = getInitials(name);
+    fallbackEl.classList.remove("hidden");
+  }
+
+  document.getElementById("profileOrderBadge").textContent = `(${orderRequests.length})`;
+  document.getElementById("profileWishBadge").textContent = `(${wishlist.length})`;
+
+  const addr = userProfile.addressBook || {};
+  document.getElementById("savedAddrName").value = addr.name || name;
+  document.getElementById("savedAddrPhone").value = addr.phone || "";
+  document.getElementById("savedAddrText").value = addr.address || "";
+}
+
+function openProfileModal(forceAddressOpen = false) {
+  syncProfileModalView();
+  const addrBox = document.getElementById("profileAddressBox");
+  const ordersBox = document.getElementById("profileOrdersBox");
+  if (addrBox && ordersBox) {
+    ordersBox.classList.add("hidden");
+    if (forceAddressOpen && isUserAuthenticated()) {
+      addrBox.classList.remove("hidden");
+    } else if (!forceAddressOpen) {
+      addrBox.classList.add("hidden");
+    }
+  }
+  openModal("profileModal");
+}
+
+function enforceAuthAndProfileGate(forCheckout = false) {
+  if (!isUserAuthenticated()) {
+    pendingCheckoutAfterGate = forCheckout;
+    const prefillName = (document.getElementById("authNameInput")?.value || "").trim();
+    if (prefillName && !pendingOtpEmail) {
+      document.getElementById("authNameInput").value = prefillName;
+    }
+    openProfileModal(false);
+    showToast("Please verify your Gmail via OTP first");
+    return false;
+  }
+
+  if (!isProfileComplete()) {
+    pendingCheckoutAfterGate = forCheckout;
+    openProfileModal(true);
+    showToast("Complete Name, 10-digit Mobile & Address in Profile");
+    return false;
+  }
+
+  return true;
+}
+
+async function activateVerifiedSession(email, customName = "", userId = "") {
+  const cloudProf = await loadProfileFromSupabase(email, userId);
+  const existing = userProfile && userProfile.email === email ? userProfile : {};
+  const derivedName =
+    (customName || "").trim() ||
+    cloudProf?.name ||
+    existing.name ||
+    email.split("@")[0].replace(/[._-]+/g, " ");
+
+  userProfile = {
+    id: cloudProf?.id || userId || existing.id || "",
+    email,
+    verified: true,
+    name: derivedName,
+    photo: cloudProf?.photo || existing.photo || "",
+    addressBook: {
+      name: cloudProf?.addressBook?.name || existing.addressBook?.name || derivedName,
+      phone: cloudProf?.addressBook?.phone || existing.addressBook?.phone || "",
+      address: cloudProf?.addressBook?.address || existing.addressBook?.address || ""
+    }
+  };
+
+  writeStorage("lp_user_profile", userProfile);
+  await syncProfileToSupabase(userProfile);
+  renderProfileHeader();
+  syncProfileModalView();
+  prefillCheckoutFromProfile();
+
+  if (!isProfileComplete()) {
+    openProfileModal(true);
+    showToast("Gmail verified! Fill your profile & address to continue");
+  } else {
+    closeModal("profileModal");
+    if (pendingCheckoutAfterGate) {
+      pendingCheckoutAfterGate = false;
+      proceedToCheckoutModal();
+    }
+  }
+}
+
+async function handleEmailLogin(event) {
+  event.preventDefault();
+  const nameInput = (document.getElementById("authNameInput")?.value || "").trim();
+  const emailInput = (document.getElementById("authEmailInput")?.value || "").trim().toLowerCase();
+
+  if (!emailInput || !emailInput.includes("@")) {
+    showToast("Please enter a valid Gmail address");
+    return;
+  }
+
+  if (!supabaseClient || !supabaseClient.auth) {
+    showToast("Supabase connection missing. Check URL & Key.");
+    return;
+  }
+
+  const btn = document.getElementById("emailLoginBtn");
+  if (btn) btn.disabled = true;
+
+  try {
+    const { error } = await supabaseClient.auth.signInWithOtp({
+      email: emailInput,
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: window.location.origin
+      }
+    });
+
+    if (error) {
+      showToast("OTP Error: " + error.message);
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    pendingOtpEmail = emailInput;
+    const targetEl = document.getElementById("otpTargetEmail");
+    if (targetEl) targetEl.textContent = emailInput;
+    document.getElementById("otpVerifyBox")?.classList.remove("hidden");
+    showToast("6-digit OTP sent to " + emailInput);
+  } catch (err) {
+    console.error("Send OTP error:", err);
+    showToast("Could not send OTP. Check network/Supabase.");
+  }
+
+  if (btn) btn.disabled = false;
+}
+
+async function verifyEmailOtp() {
+  const token = (document.getElementById("otpCodeInput")?.value || "").trim();
+  const emailToVerify = pendingOtpEmail || (document.getElementById("authEmailInput")?.value || "").trim().toLowerCase();
+
+  if (!emailToVerify) {
+    showToast("Enter your Gmail address first");
+    return;
+  }
+  if (!token || token.length < 4) {
+    showToast("Enter the OTP code sent to your Gmail");
+    return;
+  }
+  if (!supabaseClient || !supabaseClient.auth) {
+    showToast("Supabase auth unavailable");
+    return;
+  }
+
+  const btn = document.getElementById("verifyOtpBtn");
+  if (btn) btn.disabled = true;
+
+  const { data, error } = await supabaseClient.auth.verifyOtp({
+    email: emailToVerify,
+    token,
+    type: "email"
+  });
+
+  if (btn) btn.disabled = false;
+
+  if (error) {
+    showToast("Invalid or expired OTP: " + error.message);
+    return;
+  }
+
+  const nameInput = (document.getElementById("authNameInput")?.value || "").trim();
+  document.getElementById("otpVerifyBox")?.classList.add("hidden");
+  document.getElementById("otpCodeInput").value = "";
+  showToast("Gmail OTP verified!");
+  await activateVerifiedSession(emailToVerify, nameInput, data?.user?.id || "");
+}
+
+function handleProfilePhotoChange(event) {
+  const file = event.target?.files?.[0];
+  if (!file || !isUserAuthenticated()) return;
+
+  const reader = new FileReader();
+  reader.onload = async () => {
+    userProfile.photo = String(reader.result || "");
+    writeStorage("lp_user_profile", userProfile);
+    await syncProfileToSupabase(userProfile);
+    renderProfileHeader();
+    syncProfileModalView();
+    showToast("Profile photo updated");
+  };
+  reader.readAsDataURL(file);
+}
+
+function editProfileName() {
+  if (!isUserAuthenticated()) return;
+  const nextName = prompt("Enter your display name:", userProfile.name || "");
+  if (nextName === null) return;
+  const trimmed = nextName.trim();
+  if (!trimmed) return;
+  userProfile.name = trimmed;
+  if (userProfile.addressBook) userProfile.addressBook.name = trimmed;
+  writeStorage("lp_user_profile", userProfile);
+  syncProfileToSupabase(userProfile);
+  renderProfileHeader();
+  syncProfileModalView();
+  prefillCheckoutFromProfile();
+  showToast("Name updated");
+}
+
+function openProfileSubSection(section) {
+  if (!isUserAuthenticated()) {
+    openProfileModal(false);
+    return;
+  }
+  const addrBox = document.getElementById("profileAddressBox");
+  const ordersBox = document.getElementById("profileOrdersBox");
+  if (!addrBox || !ordersBox) return;
+
+  if (section === "address") {
+    addrBox.classList.toggle("hidden");
+    ordersBox.classList.add("hidden");
+  } else if (section === "orders") {
+    ordersBox.classList.toggle("hidden");
+    addrBox.classList.add("hidden");
+    renderProfileOrders();
+  }
+}
+
+async function saveProfileAddress() {
+  if (!isUserAuthenticated()) {
+    openProfileModal(false);
+    return;
+  }
+  const name = (document.getElementById("savedAddrName")?.value || "").trim();
+  const phone = (document.getElementById("savedAddrPhone")?.value || "").trim();
+  const address = (document.getElementById("savedAddrText")?.value || "").trim();
+
+  if (name.length < 2) {
+    showToast("Enter your full name");
+    return;
+  }
+  if (!/^[6-9]\d{9}$/.test(phone)) {
+    showToast("Enter a valid 10-digit mobile number");
+    return;
+  }
+  if (address.length < 8) {
+    showToast("Enter complete delivery address");
+    return;
+  }
+
+  userProfile.name = name;
+  userProfile.addressBook = { name, phone, address };
+  writeStorage("lp_user_profile", userProfile);
+  await syncProfileToSupabase(userProfile);
+  renderProfileHeader();
+  syncProfileModalView();
+  prefillCheckoutFromProfile();
+  showToast("Profile & address saved!");
+
+  if (pendingCheckoutAfterGate) {
+    pendingCheckoutAfterGate = false;
+    closeModal("profileModal");
+    proceedToCheckoutModal();
+  }
+}
+
+function renderProfileOrders() {
+  const listEl = document.getElementById("profileOrdersList");
+  if (!listEl) return;
+
+  if (!orderRequests.length) {
+    listEl.innerHTML = `<p class="muted small">No orders placed yet.</p>`;
+    return;
+  }
+
+  listEl.innerHTML = orderRequests.map(order => `
+    <div class="order-card-item">
+      <div><strong>${escapeHTML(order.reference)}</strong> · ${money(order.total)}</div>
+      <div class="muted">${escapeHTML(order.status || "Order request")}</div>
+    </div>
+  `).join("");
+}
+
+function prefillCheckoutFromProfile() {
+  if (!isUserAuthenticated()) return;
+  const addr = userProfile?.addressBook;
+  if (!addr) return;
+  const nameEl = document.getElementById("customerName");
+  const phoneEl = document.getElementById("customerPhone");
+  const addrEl = document.getElementById("customerAddress");
+  if (nameEl && addr.name) nameEl.value = addr.name;
+  if (phoneEl && addr.phone) phoneEl.value = addr.phone;
+  if (addrEl && addr.address) addrEl.value = addr.address;
+}
+
+async function logoutUser() {
+  if (supabaseClient && supabaseClient.auth) {
+    try { await supabaseClient.auth.signOut(); } catch (_) {}
+  }
+  userProfile = null;
+  pendingOtpEmail = "";
+  pendingCheckoutAfterGate = false;
+  isAdminUnlocked = false;
+  try { localStorage.removeItem("lp_user_profile"); } catch (_) {}
+  renderProfileHeader();
+  syncProfileModalView();
+  showToast("Logged out");
+}
+
+/* ================================
+   TRUST STRIP ACTIONS
+================================ */
+
+function jumpToCatalog() {
+  document.getElementById("shop")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  showToast("Browsing curated catalog");
+}
+
+function instantBuyFeatured() {
+  const featured = products[0];
+  if (!featured) {
+    jumpToCatalog();
+    return;
+  }
+  addToCart(featured.id, "Standard");
+  openCheckout();
+}
+
+function openDirectSupport() {
+  const msg = encodeURIComponent("Hello LuxePulse, I need help with products / orders / support.");
+  window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank", "noopener,noreferrer");
+}
+
+/* ================================
    CLOUD DATABASE SYNC (SUPABASE)
 ================================ */
 
@@ -201,7 +645,7 @@ async function loadProductsFromCloud() {
     return;
   }
 
-  products = Array.isArray(data) ? data : [];
+  products = Array.isArray(data) && data.length > 0 ? data : [...FALLBACK_PRODUCTS];
   renderProducts();
   renderCart();
   renderWishlist();
@@ -663,6 +1107,7 @@ function copyUpiId() {
 }
 
 function openUpiApp() {
+  if (!enforceAuthAndProfileGate(true)) return;
   const details = getCustomerDetails();
   if (!validateCustomer(details)) return;
 
@@ -682,17 +1127,23 @@ function openUpiApp() {
   }
 }
 
+function proceedToCheckoutModal() {
+  clearAllCheckoutErrors();
+  prefillCheckoutFromProfile();
+  toggleCart(false);
+  renderCart();
+  toggleUpiPanel();
+  openModal("checkoutModal");
+}
+
 function openCheckout() {
   if (cart.length === 0) {
     showToast("Your bag is empty");
     return;
   }
 
-  clearAllCheckoutErrors();
-  toggleCart(false);
-  renderCart();
-  toggleUpiPanel();
-  openModal("checkoutModal");
+  if (!enforceAuthAndProfileGate(true)) return;
+  proceedToCheckoutModal();
 }
 
 function getCustomerDetails() {
@@ -706,6 +1157,8 @@ function getCustomerDetails() {
 
 function validateCustomer(details) {
   clearAllCheckoutErrors();
+
+  if (!enforceAuthAndProfileGate(true)) return false;
 
   if (cart.length === 0) {
     showToast("Your bag is empty");
@@ -750,6 +1203,7 @@ function createOrderMessage(details) {
   return [
     "LUXEPULSE - NEW ORDER REQUEST",
     "",
+    `Verified Gmail: ${userProfile?.email || ""}`,
     `Name: ${details.name}`,
     `Phone: ${details.phone}`,
     `Address: ${details.address}`,
@@ -769,6 +1223,7 @@ function saveOrderRequest(details) {
   const order = {
     reference: "LP-" + Date.now().toString().slice(-8),
     date: new Date().toISOString(),
+    email: userProfile?.email || "",
     customer: details,
     items: cart.map(item => ({...item})),
     total: getCartTotal(),
@@ -1049,9 +1504,25 @@ function outsideClose(event, id) {
    STARTUP
 ================================ */
 
-document.addEventListener("DOMContentLoaded", function() {
+document.addEventListener("DOMContentLoaded", async function() {
   document.getElementById("year").textContent = new Date().getFullYear();
 
+  if (supabaseClient && supabaseClient.auth) {
+    try {
+      const { data } = await supabaseClient.auth.getSession();
+      const supaUser = data?.session?.user;
+      if (supaUser?.email) {
+        await activateVerifiedSession(
+          supaUser.email.toLowerCase(),
+          supaUser.user_metadata?.full_name || "",
+          supaUser.id
+        );
+      }
+    } catch (_) {}
+  }
+
+  renderProfileHeader();
+  prefillCheckoutFromProfile();
   loadProductsFromCloud();
   renderCart();
   renderWishlist();

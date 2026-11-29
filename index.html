@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#080b14">
   <title>LuxePulse | Official Store</title>
   <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 
@@ -21,7 +22,10 @@
   <div class="header-actions">
     <button type="button" onclick="toggleWishlistView()" aria-label="Wishlist">♡ <span id="wishCount">0</span></button>
     <button type="button" onclick="toggleCart(true)" aria-label="Shopping bag">Bag <span id="cartCount">0</span></button>
-    <button type="button" onclick="openAdminModal()" aria-label="Admin panel">Admin</button>
+    <button type="button" class="profile-trigger" onclick="openProfileModal()" aria-label="Account and Profile">
+      <span class="profile-avatar-mini" id="headerAvatar">👤</span>
+      <span id="headerProfileLabel">Profile</span>
+    </button>
   </div>
 </header>
 
@@ -44,10 +48,10 @@
     </div>
   </section>
 
-  <section class="trust-strip">
-    <div><b>✦</b><span>Curated Catalog</span></div>
-    <div><b>◇</b><span>Instant Buy Now</span></div>
-    <div><b>↗</b><span>Direct Support</span></div>
+  <section class="trust-strip" aria-label="Store highlights">
+    <button type="button" class="trust-item" onclick="jumpToCatalog()"><b>✦</b><span>Curated Catalog</span></button>
+    <button type="button" class="trust-item" onclick="instantBuyFeatured()"><b>◇</b><span>Instant Buy Now</span></button>
+    <button type="button" class="trust-item" onclick="openDirectSupport()"><b>↗</b><span>Direct Support</span></button>
   </section>
 
   <section id="shop" class="shop-section">
@@ -87,6 +91,94 @@
   <p>Crafted for everyday style.</p>
   <p class="copyright">© <span id="year"></span> LuxePulse. All rights reserved.</p>
 </footer>
+
+<!-- Account / Profile Modal (Gmail OTP + Profile Gate) -->
+<div class="modal hidden" id="profileModal" onclick="outsideClose(event,'profileModal')">
+  <div class="modal-panel profile-panel">
+    <button type="button" class="close-btn" onclick="closeModal('profileModal')">×</button>
+
+    <!-- Login View (Gmail OTP) -->
+    <div id="authView">
+      <span class="eyebrow">GMAIL OTP SIGN IN</span>
+      <h2>Verify Your Gmail</h2>
+      <p class="muted small">Enter your Gmail address to receive a 6-digit OTP and unlock your profile &amp; checkout.</p>
+
+      <form id="emailLoginForm" onsubmit="handleEmailLogin(event)">
+        <label for="authNameInput">Your Name</label>
+        <input id="authNameInput" type="text" maxlength="70" placeholder="e.g. Rizwan">
+
+        <label for="authEmailInput">Gmail Address</label>
+        <input id="authEmailInput" type="email" required maxlength="120" placeholder="you@gmail.com">
+
+        <button type="submit" class="primary-btn full-btn" id="emailLoginBtn">Send Gmail OTP →</button>
+      </form>
+
+      <div id="otpVerifyBox" class="otp-box hidden">
+        <p class="muted small">OTP sent to <strong id="otpTargetEmail"></strong>. Check Inbox or Spam.</p>
+        <label for="otpCodeInput">6-Digit OTP Code</label>
+        <input id="otpCodeInput" type="text" inputmode="numeric" maxlength="8" placeholder="Enter 6-digit OTP">
+        <button type="button" class="secondary-btn full-btn" id="verifyOtpBtn" onclick="verifyEmailOtp()">Verify OTP &amp; Login ✓</button>
+      </div>
+    </div>
+
+    <!-- Logged-in Profile View -->
+    <div id="accountView" class="hidden">
+      <div class="profile-hero">
+        <div class="profile-photo-wrap">
+          <img id="profilePhotoImg" src="" alt="Profile photo" class="hidden">
+          <span id="profilePhotoFallback">R</span>
+          <label for="profilePhotoInput" class="photo-edit-badge" title="Change DP">✎</label>
+          <input id="profilePhotoInput" type="file" accept="image/*" class="hidden" onchange="handleProfilePhotoChange(event)">
+        </div>
+        <div class="profile-meta">
+          <h2 id="profileDisplayName">Customer</h2>
+          <p class="muted small" id="profileDisplayEmail">email@gmail.com</p>
+          <button type="button" class="secondary-btn profile-mini-btn" onclick="editProfileName()">Edit Name</button>
+        </div>
+      </div>
+
+      <div class="profile-section-title">Your Information</div>
+      <div class="profile-menu-list">
+        <button type="button" class="profile-menu-item" onclick="openProfileSubSection('orders')">
+          <span>📦 Order History <small id="profileOrderBadge">(0)</small></span>
+          <span>›</span>
+        </button>
+        <button type="button" class="profile-menu-item" onclick="closeModal('profileModal'); toggleWishlistView();">
+          <span>♡ Your Wishlist <small id="profileWishBadge">(0)</small></span>
+          <span>›</span>
+        </button>
+        <button type="button" class="profile-menu-item" onclick="openProfileSubSection('address')">
+          <span>📍 Profile &amp; Delivery Address</span>
+          <span>›</span>
+        </button>
+        <button type="button" class="profile-menu-item admin-row-btn" onclick="closeModal('profileModal'); openAdminModal();">
+          <span>🛠 Admin Panel</span>
+          <span>›</span>
+        </button>
+      </div>
+
+      <!-- Sub-panel: Profile & Address -->
+      <div id="profileAddressBox" class="profile-subbox hidden">
+        <h3>Profile &amp; Delivery Address (Required for Checkout)</h3>
+        <label for="savedAddrName">Full name *</label>
+        <input id="savedAddrName" maxlength="70" placeholder="Recipient name">
+        <label for="savedAddrPhone">Mobile number (10 digits) *</label>
+        <input id="savedAddrPhone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number">
+        <label for="savedAddrText">Delivery Address *</label>
+        <textarea id="savedAddrText" rows="3" maxlength="300" placeholder="House no., street, area, city, pincode"></textarea>
+        <button type="button" class="primary-btn full-btn" onclick="saveProfileAddress()">Save Profile &amp; Address</button>
+      </div>
+
+      <!-- Sub-panel: Order History -->
+      <div id="profileOrdersBox" class="profile-subbox hidden">
+        <h3>Order History</h3>
+        <div id="profileOrdersList" class="orders-list"></div>
+      </div>
+
+      <button type="button" class="logout-btn full-btn" onclick="logoutUser()">Log out</button>
+    </div>
+  </div>
+</div>
 
 <!-- Product details -->
 <div class="modal hidden" id="productModal" onclick="outsideClose(event,'productModal')">
@@ -131,9 +223,9 @@
 <div class="modal hidden" id="checkoutModal" onclick="outsideClose(event,'checkoutModal')">
   <div class="modal-panel checkout-panel">
     <button type="button" class="close-btn" onclick="closeModal('checkoutModal')">×</button>
-    <span class="eyebrow">QUICK CHECKOUT</span>
+    <span class="eyebrow">VERIFIED CHECKOUT</span>
     <h2>Checkout</h2>
-    <p class="muted small">Fill your name, mobile number and delivery address to place your order.</p>
+    <p class="muted small">Confirm your verified profile details to place your order.</p>
     <form id="checkoutForm">
       <label for="customerName">Full name</label>
       <input id="customerName" required maxlength="70" placeholder="Your name" oninput="clearFieldError(this)">
@@ -158,7 +250,7 @@
       <div class="checkout-total"><span>Order subtotal</span><strong id="checkoutTotal">₹0</strong></div>
       <button class="primary-btn full-btn" type="submit">Place Order Request →</button>
       <button class="whatsapp-btn full-btn" type="button" onclick="sendWhatsAppOrder()">Send via WhatsApp</button>
-      <p class="small muted disclaimer">Complete your address details before opening UPI or sending your order request.</p>
+      <p class="small muted disclaimer">Order requests require Gmail OTP login and a saved profile address.</p>
     </form>
   </div>
 </div>
@@ -228,7 +320,6 @@
 
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="script.js"></script>
 </body>
 </html>
