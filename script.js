@@ -393,12 +393,12 @@ async function handleEmailLogin(event) {
   if (btn) btn.disabled = true;
 
   try {
-    const { data, error } = await supabaseClient.rpc("generate_email_otp", {
-      target_email: emailInput
+    const { data, error } = await supabaseClient.functions.invoke("send-gmail-otp", {
+      body: { email: emailInput }
     });
 
-    if (error) {
-      showToast("OTP Error: " + error.message);
+    if (error || !data?.ok) {
+      showToast("OTP Error: " + (error?.message || data?.error || "Could not send email"));
       if (btn) btn.disabled = false;
       return;
     }
@@ -406,19 +406,13 @@ async function handleEmailLogin(event) {
     pendingOtpEmail = emailInput;
     const targetEl = document.getElementById("otpTargetEmail");
     if (targetEl) {
-      targetEl.textContent = data ? `${emailInput} (OTP: ${data})` : emailInput;
+      targetEl.textContent = emailInput;
     }
     document.getElementById("otpVerifyBox")?.classList.remove("hidden");
-
-    if (data) {
-      console.log("Generated 6-digit OTP:", data);
-      showToast(`6-digit OTP: ${data}`);
-    } else {
-      showToast("6-digit OTP generated for " + emailInput);
-    }
+    showToast("6-digit OTP sent to " + emailInput + ". Check Gmail!");
   } catch (err) {
     console.error("Send OTP error:", err);
-    showToast("Could not generate OTP. Check SQL setup.");
+    showToast("Could not send Gmail OTP.");
   }
 
   if (btn) btn.disabled = false;
