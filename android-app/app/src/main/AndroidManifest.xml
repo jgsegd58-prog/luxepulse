@@ -8,6 +8,8 @@
         android:allowBackup="true"
         android:label="LuxePulse"
         android:supportsRtl="true"
+        android:icon="@drawable/ic_launcher"
+android:roundIcon="@drawable/ic_launcher"
         android:theme="@style/Theme.AppCompat.Light.NoActionBar"
         android:usesCleartextTraffic="true">
 
