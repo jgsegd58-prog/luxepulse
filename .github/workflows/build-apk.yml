@@ -34,7 +34,13 @@ jobs:
       - name: Place launcher icon in drawable
         run: |
           mkdir -p android-app/app/src/main/res/drawable
-          cp android-app/app/src/main/file_000000002e28820791009ed559ae2ad1.png android-app/app/src/main/res/drawable/ic_launcher.png
+          if [ -f android-app/app/src/main/ic_launcher.png ]; then
+            cp android-app/app/src/main/ic_launcher.png android-app/app/src/main/res/drawable/ic_launcher.png
+          elif [ -f android-app/app/src/main/file_000000002e28820791009ed559ae2ad1.png ]; then
+            cp android-app/app/src/main/file_000000002e28820791009ed559ae2ad1.png android-app/app/src/main/res/drawable/ic_launcher.png
+          else
+            echo "Warning: ic_launcher.png not found"
+          fi
 
       - name: Build Debug APK
         working-directory: android-app
