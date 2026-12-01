@@ -21,12 +21,23 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+          SDKMANAGER=$(find "$SDK_ROOT" -name "sdkmanager" -type f 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            export PATH="$(dirname "$SDKMANAGER"):$PATH"
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
+          else
+            echo "sdkmanager binary not found under $SDK_ROOT, continuing with existing SDK"
+          fi
 
       - name: Build Debug APK
         working-directory: android-app
         run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+          if [ -d "$SDK_ROOT" ] && [ ! -f local.properties ]; then
+            printf "sdk.dir=%s\n" "$SDK_ROOT" > local.properties
+          fi
           if [ ! -f settings.gradle ] && [ ! -f settings.gradle.kts ]; then
             printf "rootProject.name = 'LuxePulse'\ninclude ':app'\n" > settings.gradle
           fi
