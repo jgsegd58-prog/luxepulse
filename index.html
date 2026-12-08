@@ -7,6 +7,7 @@
   <title>LuxePulse | Official Store</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 </head>
 <body>
 
@@ -235,11 +236,12 @@
       <textarea id="customerAddress" required maxlength="300" rows="3" placeholder="House no., street, area, city, pincode" oninput="clearFieldError(this)"></textarea>
       <label for="paymentMethod">Preferred payment method</label>
       <select id="paymentMethod" onchange="toggleUpiPanel()">
-        <option value="UPI (6359442679@paytm)" selected>UPI (6359442679@paytm)</option>
+        <option value="Razorpay (UPI / Cards / Netbanking)" selected>Razorpay (UPI / Cards / Netbanking)</option>
+        <option value="UPI (6359442679@paytm)">UPI (6359442679@paytm)</option>
         <option value="Cash on Delivery">Cash on Delivery</option>
       </select>
 
-      <div class="upi-box" id="upiBox">
+      <div class="upi-box hidden" id="upiBox">
         <p class="small">UPI ID: <strong>6359442679@paytm</strong></p>
         <div class="upi-btn-row">
           <button type="button" class="secondary-btn" onclick="copyUpiId()">Copy UPI ID</button>
@@ -248,7 +250,7 @@
       </div>
 
       <div class="checkout-total"><span>Order subtotal</span><strong id="checkoutTotal">₹0</strong></div>
-      <button class="primary-btn full-btn" type="submit">Place Order Request →</button>
+      <button class="primary-btn full-btn" id="checkoutSubmitBtn" type="submit">Pay with Razorpay →</button>
       <button class="whatsapp-btn full-btn" type="button" onclick="sendWhatsAppOrder()">Send via WhatsApp</button>
       <p class="small muted disclaimer">Order requests require Gmail OTP login and a saved profile address.</p>
     </form>
