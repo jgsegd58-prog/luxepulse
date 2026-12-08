@@ -9,6 +9,10 @@ const UPI_ID = "6359442679@paytm";
 const MERCHANT_NAME = "LuxePulse";
 const ADMIN_PIN = "1234";
 
+// Razorpay Live API Key ID (Secret key is never placed in frontend code)
+const RAW_RAZORPAY_KEY_ID = "Rzp_live_U9TD4SegKwxCcY";
+const RAZORPAY_KEY_ID = RAW_RAZORPAY_KEY_ID.trim().replace(/^Rzp_live_/i, "rzp_live_");
+
 const SUPABASE_URL = "https://ripucedednrgglbrozcx.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_IuOptncQzA6UzGE0MO-rQg_MBq2RLaE";
 
@@ -143,7 +147,7 @@ function showToast(message) {
   clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => {
     toast.classList.add("hidden");
-  }, 2600);
+  }, 2800);
 }
 
 function copyTextSafe(text) {
@@ -559,6 +563,7 @@ function renderProfileOrders() {
     <div class="order-card-item">
       <div><strong>${escapeHTML(order.reference)}</strong> · ${money(order.total)}</div>
       <div class="muted">${escapeHTML(order.status || "Order request")}</div>
+      ${order.paymentId ? `<div class="muted">Pay ID: ${escapeHTML(order.paymentId)}</div>` : ""}
     </div>
   `).join("");
 }
@@ -1078,18 +1083,22 @@ function toggleCart(open) {
 }
 
 /* ================================
-   CHECKOUT, UPI & ORDER REQUESTS
+   CHECKOUT, RAZORPAY & ORDER REQUESTS
 ================================ */
 
 function toggleUpiPanel() {
   const method = document.getElementById("paymentMethod")?.value || "";
   const upiBox = document.getElementById("upiBox");
-  if (!upiBox) return;
+  const submitBtn = document.getElementById("checkoutSubmitBtn");
 
-  if (method.startsWith("UPI")) {
-    upiBox.classList.remove("hidden");
-  } else {
-    upiBox.classList.add("hidden");
+  if (upiBox) {
+    upiBox.classList.toggle("hidden", !method.startsWith("UPI ("));
+  }
+
+  if (submitBtn) {
+    submitBtn.textContent = method.startsWith("Razorpay")
+      ? "Pay with Razorpay →"
+      : "Place Order Request →";
   }
 }
 
@@ -1184,7 +1193,7 @@ function validateCustomer(details) {
   return true;
 }
 
-function createOrderMessage(details) {
+function createOrderMessage(details, paymentId = "") {
   const lines = cart.map(item => {
     const product = getProduct(item.id);
     if (!product) return "";
@@ -1193,25 +1202,27 @@ function createOrderMessage(details) {
   }).filter(Boolean);
 
   return [
-    "LUXEPULSE - NEW ORDER REQUEST",
+    paymentId ? "LUXEPULSE - PAID ORDER" : "LUXEPULSE - NEW ORDER REQUEST",
     "",
     `Verified Gmail: ${userProfile?.email || ""}`,
     `Name: ${details.name}`,
     `Phone: ${details.phone}`,
     `Address: ${details.address}`,
-    `Preferred payment: ${details.payment}`,
-    `UPI ID: ${UPI_ID}`,
+    `Payment method: ${details.payment}`,
+    ...(paymentId ? [`Razorpay Payment ID: ${paymentId}`] : [`UPI ID: ${UPI_ID}`]),
     "",
     "PRODUCTS:",
     ...lines,
     "",
     `Subtotal: ${money(getCartTotal())}`,
     "",
-    "Note: Order request sent from LuxePulse store."
+    paymentId
+      ? "Note: Online payment completed via Razorpay Checkout."
+      : "Note: Order request sent from LuxePulse store."
   ].join("\n");
 }
 
-function saveOrderRequest(details) {
+function saveOrderRequest(details, status = "Request pending confirmation", paymentId = "") {
   const order = {
     reference: "LP-" + Date.now().toString().slice(-8),
     date: new Date().toISOString(),
@@ -1219,16 +1230,122 @@ function saveOrderRequest(details) {
     customer: details,
     items: cart.map(item => ({...item})),
     total: getCartTotal(),
-    status: "Request pending confirmation"
+    status,
+    paymentId
   };
 
   orderRequests.unshift(order);
 
   if (!writeStorage("lp_order_requests", orderRequests)) {
-    return false;
+    return null;
   }
 
-  return true;
+  return order;
+}
+
+function finalizeSuccessfulOrder(details, paymentId = "") {
+  const statusText = paymentId
+    ? `Paid via Razorpay (${paymentId})`
+    : "Request pending confirmation";
+
+  const savedOrder = saveOrderRequest(details, statusText, paymentId);
+  if (!savedOrder) {
+    showToast("Could not save order locally. Please try WhatsApp.");
+    return;
+  }
+
+  const message = createOrderMessage(details, paymentId);
+  const url = "https://wa.me/" + WHATSAPP_NUMBER +
+    "?text=" + encodeURIComponent(message);
+
+  cart = [];
+  saveCart();
+  renderCart();
+  syncProfileModalView();
+  closeModal("checkoutModal");
+
+  showToast(
+    paymentId
+      ? `Payment verified! ID: ${paymentId}`
+      : "Order request saved. Opening WhatsApp..."
+  );
+
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function startRazorpayPayment(details) {
+  if (!RAZORPAY_KEY_ID.startsWith("rzp_live_")) {
+    showToast("Live API Key must start with rzp_live_");
+    return;
+  }
+
+  if (typeof window.Razorpay !== "function") {
+    showToast("Razorpay checkout script failed to load. Check internet.");
+    return;
+  }
+
+  const totalRupees = Number(getCartTotal());
+  if (!totalRupees || totalRupees <= 0) {
+    showToast("Invalid cart amount");
+    return;
+  }
+
+  const submitBtn = document.getElementById("checkoutSubmitBtn");
+  if (submitBtn) submitBtn.disabled = true;
+
+  const options = {
+    key: RAZORPAY_KEY_ID,
+    amount: Math.round(totalRupees * 100), // Amount in paise
+    currency: "INR",
+    name: MERCHANT_NAME,
+    description: `Order for ${details.name} (${cart.length} item${cart.length > 1 ? "s" : ""})`,
+    prefill: {
+      name: details.name,
+      email: userProfile?.email || "",
+      contact: details.phone
+    },
+    notes: {
+      customer_email: userProfile?.email || "",
+      delivery_address: details.address
+    },
+    theme: {
+      color: "#2563eb"
+    },
+    handler: function (response) {
+      if (submitBtn) submitBtn.disabled = false;
+
+      const paymentId = response && response.razorpay_payment_id
+        ? String(response.razorpay_payment_id).trim()
+        : "";
+
+      if (!paymentId) {
+        showToast("Payment response missing Payment ID. Please contact support.");
+        return;
+      }
+
+      finalizeSuccessfulOrder(details, paymentId);
+    },
+    modal: {
+      ondismiss: function () {
+        if (submitBtn) submitBtn.disabled = false;
+        showToast("Payment cancelled");
+      }
+    }
+  };
+
+  try {
+    const rzp = new window.Razorpay(options);
+    rzp.on("payment.failed", function (resp) {
+      if (submitBtn) submitBtn.disabled = false;
+      const reason = resp?.error?.description || resp?.error?.reason || "Payment failed";
+      showToast("Payment failed: " + reason);
+    });
+    rzp.open();
+  } catch (err) {
+    if (submitBtn) submitBtn.disabled = false;
+    console.error("Razorpay launch error:", err);
+    showToast("Could not open Razorpay checkout");
+  }
 }
 
 document.getElementById("checkoutForm").addEventListener("submit", function(event) {
@@ -1237,22 +1354,12 @@ document.getElementById("checkoutForm").addEventListener("submit", function(even
   const details = getCustomerDetails();
   if (!validateCustomer(details)) return;
 
-  if (!saveOrderRequest(details)) {
-    showToast("Could not save request. Please try WhatsApp.");
+  if (String(details.payment || "").startsWith("Razorpay")) {
+    startRazorpayPayment(details);
     return;
   }
 
-  const message = createOrderMessage(details);
-  const url = "https://wa.me/" + WHATSAPP_NUMBER +
-    "?text=" + encodeURIComponent(message);
-
-  cart = [];
-  saveCart();
-  renderCart();
-  closeModal("checkoutModal");
-
-  showToast("Order request saved. Opening WhatsApp...");
-  window.open(url, "_blank", "noopener,noreferrer");
+  finalizeSuccessfulOrder(details, "");
 });
 
 function sendWhatsAppOrder() {
