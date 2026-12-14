@@ -1,12 +1,12 @@
 "use strict";
 
 /* ================================
-   LUXEPULSE STORE & CLOUD SETTINGS
+   SHOPLUXEPULSE STORE & CLOUD SETTINGS
 ================================ */
 
 const WHATSAPP_NUMBER = "916359442679";
 const UPI_ID = "6359442679@paytm";
-const MERCHANT_NAME = "LuxePulse";
+const MERCHANT_NAME = "ShopLuxepulse";
 const ADMIN_PIN = "1234";
 
 // Razorpay Live API Key ID (Secret key is never placed in frontend code)
@@ -614,7 +614,7 @@ function instantBuyFeatured() {
 }
 
 function openDirectSupport() {
-  const msg = encodeURIComponent("Hello LuxePulse, I need help with products / orders / support.");
+  const msg = encodeURIComponent("Hello ShopLuxepulse, I need help with products / orders / support.");
   window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank", "noopener,noreferrer");
 }
 
@@ -1202,7 +1202,7 @@ function createOrderMessage(details, paymentId = "") {
   }).filter(Boolean);
 
   return [
-    paymentId ? "LUXEPULSE - PAID ORDER" : "LUXEPULSE - NEW ORDER REQUEST",
+    paymentId ? "SHOPLUXEPULSE - PAID ORDER" : "SHOPLUXEPULSE - NEW ORDER REQUEST",
     "",
     `Verified Gmail: ${userProfile?.email || ""}`,
     `Name: ${details.name}`,
@@ -1218,13 +1218,13 @@ function createOrderMessage(details, paymentId = "") {
     "",
     paymentId
       ? "Note: Online payment completed via Razorpay Checkout."
-      : "Note: Order request sent from LuxePulse store."
+      : "Note: Order request sent from ShopLuxepulse store."
   ].join("\n");
 }
 
 function saveOrderRequest(details, status = "Request pending confirmation", paymentId = "") {
   const order = {
-    reference: "LP-" + Date.now().toString().slice(-8),
+    reference: "SLP-" + Date.now().toString().slice(-8),
     date: new Date().toISOString(),
     email: userProfile?.email || "",
     customer: details,
