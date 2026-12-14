@@ -82,9 +82,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border-radius: 12px;
   color: white;
   font-family: 'Playfair Display', serif;
-  font-size: 1.45rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: .5px;
   background: linear-gradient(145deg, #1e3a8a, #312e81);
-  box-shadow: 0 4px 18px rgba(59,130,246,.2);
+  box-shadow: 0 4px 18px rgba(59,130,246,.25);
 }
 .search-wrap {
   position: relative;
@@ -165,7 +167,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   min-height: 390px;
   margin: 30px 0 24px;
   padding: 48px 7%;
-  border: 1px solid rgba(96,165,250,.2);
+  border: 1px solid rgba(96,165,250,.22);
   border-radius: 22px;
   overflow: hidden;
   position: relative;
@@ -173,7 +175,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: center;
   justify-content: space-between;
   background:
-    radial-gradient(ellipse at 80% 50%, rgba(37,99,235,.24), transparent 40%),
+    radial-gradient(ellipse at 80% 50%, rgba(37,99,235,.26), transparent 42%),
     linear-gradient(115deg, #111827, #0b1222 55%, #16123a);
 }
 .hero-copy { max-width: 520px; position: relative; z-index: 2; }
@@ -210,7 +212,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .primary-btn {
   color: #07111f;
   background: linear-gradient(110deg, #7dd3fc, #60a5fa 55%, #a78bfa);
-  box-shadow: 0 7px 24px rgba(59,130,246,.2);
+  box-shadow: 0 7px 24px rgba(59,130,246,.22);
 }
 .primary-btn span { margin-left: 10px; }
 .buy-now-btn {
@@ -225,29 +227,30 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   place-items: center;
   position: relative;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(96,165,250,.18), rgba(30,41,59,.08) 55%, transparent 70%);
+  background: radial-gradient(circle, rgba(96,165,250,.2), rgba(30,41,59,.08) 55%, transparent 72%);
 }
 .hero-orbit {
   position: absolute;
   width: 245px;
   height: 245px;
-  border: 1px solid rgba(125,211,252,.5);
+  border: 1px solid rgba(125,211,252,.52);
   border-radius: 50%;
-  box-shadow: 0 0 50px rgba(59,130,246,.14), inset 0 0 35px rgba(59,130,246,.1);
+  box-shadow: 0 0 55px rgba(59,130,246,.16), inset 0 0 35px rgba(59,130,246,.12);
 }
 .hero-orbit::before, .hero-orbit::after {
   content: '';
   position: absolute;
   inset: 18px;
-  border: 1px solid rgba(167,139,250,.3);
+  border: 1px solid rgba(167,139,250,.32);
   border-radius: 50%;
 }
-.hero-orbit::after { inset: -18px; border-style: dashed; opacity: .5; }
+.hero-orbit::after { inset: -18px; border-style: dashed; opacity: .52; }
 .hero-initial {
   font-family: 'Playfair Display', serif;
-  font-size: 6rem;
+  font-size: 5rem;
+  letter-spacing: 2px;
   color: #e0f2fe;
-  text-shadow: 0 0 35px rgba(56,189,248,.55);
+  text-shadow: 0 0 38px rgba(56,189,248,.6);
 }
 .hero-initial span { color: var(--purple); }
 .hero-caption {
@@ -814,7 +817,7 @@ footer {
 @media (max-width: 600px) {
   .topbar { min-height: 65px; padding: 9px 12px; gap: 9px; flex-wrap: wrap; }
   .brand { font-size: .95rem; gap: 7px; }
-  .brand-mark { width: 32px; height: 32px; font-size: 1.2rem; }
+  .brand-mark { width: 32px; height: 32px; font-size: .95rem; }
   .brand small { font-size: .4rem; }
   .search-wrap { order: 3; flex-basis: 100%; max-width: none; }
   .search-wrap input { padding: 9px 38px 9px 13px; }
@@ -828,7 +831,7 @@ footer {
   .hero-copy p { font-size: .8rem; max-width: 280px; }
   .hero-art { position: absolute; right: -75px; bottom: -35px; width: 190px; height: 190px; opacity: .42; }
   .hero-orbit { width: 160px; height: 160px; }
-  .hero-initial { font-size: 4rem; }
+  .hero-initial { font-size: 3.2rem; }
   .hero-caption { display: none; }
   .trust-strip { gap: 6px; margin: 15px 0 30px; }
   .trust-item { flex-direction: column; gap: 4px; padding: 10px 3px; font-size: .62rem; text-align: center; }
