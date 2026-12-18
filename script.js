@@ -1243,6 +1243,28 @@ function saveOrderRequest(details, status = "Request pending confirmation", paym
   return order;
 }
 
+async function notifyWhatsAppBackend(details, reference, paymentId = "") {
+  try {
+    const phone = "91" + String(details.phone || "").replace(/\D/g, "").slice(-10);
+    const res = await fetch("/api/whatsapp-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        to: phone,
+        templateName: "3p_direct_integration_test_template", // Replace with your approved order template
+        languageCode: "en_US",
+        bodyParams: []
+      })
+    });
+    const out = await res.json();
+    if (!out.ok) {
+      console.warn("WhatsApp API response:", out.error);
+    }
+  } catch (err) {
+    console.warn("WhatsApp API call failed:", err);
+  }
+}
+
 function finalizeSuccessfulOrder(details, paymentId = "") {
   const statusText = paymentId
     ? `Paid via Razorpay (${paymentId})`
@@ -1255,6 +1277,7 @@ function finalizeSuccessfulOrder(details, paymentId = "") {
   }
 
   const message = createOrderMessage(details, paymentId);
+  notifyWhatsAppBackend(details, savedOrder.reference, paymentId);
   const url = "https://wa.me/" + WHATSAPP_NUMBER +
     "?text=" + encodeURIComponent(message);
 
