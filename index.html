@@ -12,7 +12,7 @@
 <body>
 
 <header class="topbar">
-  <a class="brand" href="#" onclick="showHome()">
+  <a class="brand" href="#top" onclick="event.preventDefault(); showHome();">
     <span class="brand-mark">SL</span>
     <span>ShopLux<span>epulse</span><small>OFFICIAL STORE</small></span>
   </a>
@@ -34,13 +34,13 @@
   <span>✦</span> ShopLuxepulse Official Store — Curated luxury &amp; direct checkout
 </section>
 
-<main class="container">
+<main class="container" id="top">
   <section class="hero">
     <div class="hero-copy">
       <span class="eyebrow">SHOPLUXEPULSE COLLECTION</span>
       <h1>Style that<br><em>speaks.</em></h1>
       <p>Explore watches, fashion, footwear and accessories crafted for everyday wear.</p>
-      <button type="button" class="primary-btn" onclick="document.getElementById('shop').scrollIntoView({behavior:'smooth'})">Explore Collection <span>→</span></button>
+      <button type="button" class="primary-btn" onclick="document.getElementById('shop')?.scrollIntoView({behavior:'smooth'})">Explore Collection <span>→</span></button>
     </div>
     <div class="hero-art">
       <div class="hero-orbit"></div>
@@ -85,7 +85,7 @@
 </main>
 
 <footer>
-  <a class="brand footer-brand" href="#">
+  <a class="brand footer-brand" href="#top" onclick="event.preventDefault(); showHome();">
     <span class="brand-mark">SL</span>
     <span>ShopLux<span>epulse</span><small>OFFICIAL STORE</small></span>
   </a>
@@ -98,7 +98,6 @@
   <div class="modal-panel profile-panel">
     <button type="button" class="close-btn" onclick="closeModal('profileModal')">×</button>
 
-    <!-- Login View (Gmail OTP) -->
     <div id="authView">
       <span class="eyebrow">GMAIL OTP SIGN IN</span>
       <h2>Verify Your Gmail</h2>
@@ -122,7 +121,6 @@
       </div>
     </div>
 
-    <!-- Logged-in Profile View -->
     <div id="accountView" class="hidden">
       <div class="profile-hero">
         <div class="profile-photo-wrap">
@@ -158,7 +156,6 @@
         </button>
       </div>
 
-      <!-- Sub-panel: Profile & Address -->
       <div id="profileAddressBox" class="profile-subbox hidden">
         <h3>Profile &amp; Delivery Address (Required for Checkout)</h3>
         <label for="savedAddrName">Full name *</label>
@@ -170,7 +167,6 @@
         <button type="button" class="primary-btn full-btn" onclick="saveProfileAddress()">Save Profile &amp; Address</button>
       </div>
 
-      <!-- Sub-panel: Order History -->
       <div id="profileOrdersBox" class="profile-subbox hidden">
         <h3>Order History</h3>
         <div id="profileOrdersList" class="orders-list"></div>
