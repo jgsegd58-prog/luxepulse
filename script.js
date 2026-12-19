@@ -1245,8 +1245,13 @@ async function notifyWhatsAppBackend(details, reference, paymentId = "", itemsSn
   });
 
   const out = await res.json().catch(() => ({}));
+  const errMsg =
+    typeof out?.error === "string"
+      ? out.error
+      : (out?.error?.message || out?.message || JSON.stringify(out) || `HTTP ${res.status}`);
+
   if (!res.ok || out?.ok === false) {
-    throw new Error(out?.error || `HTTP ${res.status}`);
+    throw new Error(errMsg);
   }
   return out;
 }
