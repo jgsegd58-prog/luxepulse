@@ -5,6 +5,8 @@ export default async function handler(req, res) {
 
   const token = process.env.WHATSAPP_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "1477852982081006";
+  const envTemplateName = process.env.WHATSAPP_TEMPLATE_NAME;
+  const envLanguageCode = process.env.WHATSAPP_TEMPLATE_LANG;
 
   if (!token) {
     return res.status(500).json({ ok: false, error: "WHATSAPP_TOKEN missing on server" });
@@ -15,8 +17,8 @@ export default async function handler(req, res) {
     reference = "",
     total = 0,
     paymentId = "",
-    templateName = "3p_direct_integration_test_template",
-    languageCode = "en_US",
+    templateName,
+    languageCode,
     bodyParams = [],
   } = req.body || {};
 
@@ -25,17 +27,18 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: "Missing recipient phone" });
   }
 
-  const paramsToSend = Array.isArray(bodyParams) && bodyParams.length
-    ? bodyParams
-    : [];
+  const finalTemplateName =
+    templateName || envTemplateName || "3p_direct_integration_test_template";
+  const finalLanguageCode = languageCode || envLanguageCode || "en_US";
+  const paramsToSend = Array.isArray(bodyParams) ? bodyParams : [];
 
   const payload = {
     messaging_product: "whatsapp",
     to: cleanTo,
     type: "template",
     template: {
-      name: templateName,
-      language: { code: languageCode },
+      name: finalTemplateName,
+      language: { code: finalLanguageCode },
       ...(paramsToSend.length
         ? {
             components: [
@@ -67,15 +70,25 @@ export default async function handler(req, res) {
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      console.error("Meta WhatsApp 400/Error:", {
+        status: response.status,
+        phoneNumberId,
+        template: finalTemplateName,
+        language: finalLanguageCode,
+        to: cleanTo,
+        metaError: data?.error || data,
+      });
       return res.status(response.status).json({
         ok: false,
-        error: data,
+        error: data?.error?.message || data,
+        code: data?.error?.code,
         meta: { reference, total, paymentId },
       });
     }
 
     return res.status(200).json({ ok: true, data });
   } catch (err) {
+    console.error("WhatsApp fetch exception:", err);
     return res.status(500).json({
       ok: false,
       error: err.message || "WhatsApp API request failed",
