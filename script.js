@@ -1083,7 +1083,7 @@ function toggleCart(open) {
 }
 
 /* ================================
-   CHECKOUT, RAZORPAY & ORDER REQUESTS
+   CHECKOUT, RAZORPAY & META API
 ================================ */
 
 function toggleUpiPanel() {
@@ -1193,43 +1193,14 @@ function validateCustomer(details) {
   return true;
 }
 
-function createOrderMessage(details, paymentId = "") {
-  const lines = cart.map(item => {
-    const product = getProduct(item.id);
-    if (!product) return "";
-
-    return `${product.name} | Size: ${item.size} | Qty: ${item.quantity} | ${money(product.price * item.quantity)}`;
-  }).filter(Boolean);
-
-  return [
-    paymentId ? "SHOPLUXEPULSE - PAID ORDER" : "SHOPLUXEPULSE - NEW ORDER REQUEST",
-    "",
-    `Verified Gmail: ${userProfile?.email || ""}`,
-    `Name: ${details.name}`,
-    `Phone: ${details.phone}`,
-    `Address: ${details.address}`,
-    `Payment method: ${details.payment}`,
-    ...(paymentId ? [`Razorpay Payment ID: ${paymentId}`] : [`UPI ID: ${UPI_ID}`]),
-    "",
-    "PRODUCTS:",
-    ...lines,
-    "",
-    `Subtotal: ${money(getCartTotal())}`,
-    "",
-    paymentId
-      ? "Note: Online payment completed via Razorpay Checkout."
-      : "Note: Order request sent from ShopLuxepulse store."
-  ].join("\n");
-}
-
-function saveOrderRequest(details, status = "Request pending confirmation", paymentId = "") {
+function saveOrderRequest(details, itemsSnapshot, totalAmount, status = "Request pending confirmation", paymentId = "") {
   const order = {
     reference: "SLP-" + Date.now().toString().slice(-8),
     date: new Date().toISOString(),
     email: userProfile?.email || "",
     customer: details,
-    items: cart.map(item => ({...item})),
-    total: getCartTotal(),
+    items: itemsSnapshot,
+    total: totalAmount,
     status,
     paymentId
   };
@@ -1243,43 +1214,55 @@ function saveOrderRequest(details, status = "Request pending confirmation", paym
   return order;
 }
 
-async function notifyWhatsAppBackend(details, reference, paymentId = "") {
-  try {
-    const phone = "91" + String(details.phone || "").replace(/\D/g, "").slice(-10);
-    const res = await fetch("/api/whatsapp-order", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        to: phone,
-        templateName: "3p_direct_integration_test_template", // Replace with your approved order template
-        languageCode: "en_US",
-        bodyParams: []
-      })
-    });
-    const out = await res.json();
-    if (!out.ok) {
-      console.warn("WhatsApp API response:", out.error);
-    }
-  } catch (err) {
-    console.warn("WhatsApp API call failed:", err);
+async function notifyWhatsAppBackend(details, reference, paymentId = "", itemsSnapshot = [], totalAmount = 0) {
+  const phone = "91" + String(details.phone || "").replace(/\D/g, "").slice(-10);
+  const enrichedItems = itemsSnapshot.map(item => {
+    const product = getProduct(item.id);
+    return {
+      id: item.id,
+      name: product?.name || "",
+      size: item.size,
+      quantity: item.quantity,
+      price: product?.price || 0
+    };
+  });
+
+  const res = await fetch("/api/whatsapp-order", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      to: phone,
+      reference,
+      email: userProfile?.email || "",
+      customer: details,
+      items: enrichedItems,
+      total: totalAmount,
+      paymentId,
+      templateName: "3p_direct_integration_test_template",
+      languageCode: "en_US",
+      bodyParams: []
+    })
+  });
+
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok || out?.ok === false) {
+    throw new Error(out?.error || `HTTP ${res.status}`);
   }
+  return out;
 }
 
-function finalizeSuccessfulOrder(details, paymentId = "") {
+async function finalizeSuccessfulOrder(details, paymentId = "") {
+  const itemsSnapshot = cart.map(item => ({...item}));
+  const totalAmount = getCartTotal();
   const statusText = paymentId
     ? `Paid via Razorpay (${paymentId})`
     : "Request pending confirmation";
 
-  const savedOrder = saveOrderRequest(details, statusText, paymentId);
+  const savedOrder = saveOrderRequest(details, itemsSnapshot, totalAmount, statusText, paymentId);
   if (!savedOrder) {
-    showToast("Could not save order locally. Please try WhatsApp.");
+    showToast("Could not save order locally.");
     return;
   }
-
-  const message = createOrderMessage(details, paymentId);
-  notifyWhatsAppBackend(details, savedOrder.reference, paymentId);
-  const url = "https://wa.me/" + WHATSAPP_NUMBER +
-    "?text=" + encodeURIComponent(message);
 
   cart = [];
   saveCart();
@@ -1287,13 +1270,17 @@ function finalizeSuccessfulOrder(details, paymentId = "") {
   syncProfileModalView();
   closeModal("checkoutModal");
 
-  showToast(
-    paymentId
-      ? `Payment verified! ID: ${paymentId}`
-      : "Order request saved. Opening WhatsApp..."
-  );
-
-  window.open(url, "_blank", "noopener,noreferrer");
+  try {
+    await notifyWhatsAppBackend(details, savedOrder.reference, paymentId, itemsSnapshot, totalAmount);
+    showToast(
+      paymentId
+        ? `Paid & sent via Meta API! ID: ${paymentId}`
+        : "Order sent via Meta WhatsApp API!"
+    );
+  } catch (err) {
+    console.warn("WhatsApp API call failed:", err);
+    showToast("API error: " + (err?.message || "Check Vercel Logs"));
+  }
 }
 
 function startRazorpayPayment(details) {
@@ -1318,7 +1305,7 @@ function startRazorpayPayment(details) {
 
   const options = {
     key: RAZORPAY_KEY_ID,
-    amount: Math.round(totalRupees * 100), // Amount in paise
+    amount: Math.round(totalRupees * 100),
     currency: "INR",
     name: MERCHANT_NAME,
     description: `Order for ${details.name} (${cart.length} item${cart.length > 1 ? "s" : ""})`,
@@ -1387,14 +1374,8 @@ document.getElementById("checkoutForm").addEventListener("submit", function(even
 
 function sendWhatsAppOrder() {
   const details = getCustomerDetails();
-
   if (!validateCustomer(details)) return;
-
-  const message = createOrderMessage(details);
-  const url = "https://wa.me/" + WHATSAPP_NUMBER +
-    "?text=" + encodeURIComponent(message);
-
-  window.open(url, "_blank", "noopener,noreferrer");
+  finalizeSuccessfulOrder(details, "");
 }
 
 /* ================================
