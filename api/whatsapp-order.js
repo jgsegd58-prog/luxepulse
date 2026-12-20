@@ -22,14 +22,14 @@ export default async function handler(req, res) {
     bodyParams = [],
   } = req.body || {};
 
-  const cleanTo = String(to || "").replace(/\D/g, "");
+  let cleanTo = String(to || "").replace(/\D/g, "");
+  if (cleanTo.length === 10) cleanTo = `91${cleanTo}`;
   if (!cleanTo) {
     return res.status(400).json({ ok: false, error: "Missing recipient phone" });
   }
 
-  const finalTemplateName =
-    templateName || envTemplateName || "3p_direct_integration_test_template";
-  const finalLanguageCode = languageCode || envLanguageCode || "en_US";
+  const finalTemplateName = (templateName || envTemplateName || "hello_world").trim();
+  const finalLanguageCode = (languageCode || envLanguageCode || "en_US").trim();
   const paramsToSend = Array.isArray(bodyParams) ? bodyParams : [];
 
   const payload = {
