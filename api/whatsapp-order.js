@@ -7,8 +7,12 @@ export default async function handler(req, res) {
     process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId =
     process.env.WHATSAPP_PHONE_NUMBER_ID || "1477852982081006";
-  const envTemplateName = process.env.WHATSAPP_TEMPLATE_NAME;
-  const envLanguageCode = process.env.WHATSAPP_TEMPLATE_LANG;
+  const envTemplateName = (
+    process.env.WHATSAPP_TEMPLATE_NAME || "luxepulse_order_alert"
+  ).trim();
+  const envLanguageCode = (
+    process.env.WHATSAPP_TEMPLATE_LANG || "en"
+  ).trim();
 
   if (!token) {
     return res
@@ -19,6 +23,8 @@ export default async function handler(req, res) {
   const {
     to,
     reference = "",
+    customer = {},
+    items = [],
     total = 0,
     paymentId = "",
     templateName,
@@ -34,55 +40,101 @@ export default async function handler(req, res) {
       .json({ ok: false, error: "Missing recipient phone" });
   }
 
-  const finalTemplateName = (
-    templateName ||
-    envTemplateName ||
-    "hello_world"
-  ).trim();
-  const finalLanguageCode = (
-    languageCode ||
-    envLanguageCode ||
-    "en_US"
-  ).trim();
-  const paramsToSend = Array.isArray(bodyParams) ? bodyParams : [];
+  const itemsSummary =
+    Array.isArray(items) && items.length
+      ? items
+          .map(
+            (item) =>
+              `${item?.name || "Item"} (${item?.size || "Standard"}) x${Number(item?.quantity || 1)}`
+          )
+          .join(", ")
+      : "Order items";
 
-  const payload = {
+  const formattedTotal = `₹${Number(total || 0).toLocaleString("en-IN")}`;
+  const paymentStatus = paymentId
+    ? `${customer?.payment || "Paid"} (${paymentId})`
+    : customer?.payment || "Pending";
+
+  const computedParams =
+    Array.isArray(bodyParams) && bodyParams.length
+      ? bodyParams
+      : [
+          reference || "SLP-ORDER",
+          customer?.name || "Customer",
+          customer?.phone || cleanTo,
+          itemsSummary,
+          formattedTotal,
+          paymentStatus,
+          customer?.address || "N/A",
+        ];
+
+  const finalTemplateName = (templateName || envTemplateName).trim();
+  const finalLanguageCode = (languageCode || envLanguageCode).trim();
+
+  const buildPayload = (tplName, langCode, params) => ({
     messaging_product: "whatsapp",
     to: cleanTo,
     type: "template",
     template: {
-      name: finalTemplateName,
-      language: { code: finalLanguageCode },
-      ...(paramsToSend.length
+      name: tplName,
+      language: { code: langCode },
+      ...(params.length
         ? {
             components: [
               {
                 type: "body",
-                parameters: paramsToSend.map((text) => ({
+                parameters: params.map((text) => ({
                   type: "text",
-                  text: String(text),
+                  text: String(text || "-").slice(0, 300),
                 })),
               },
             ],
           }
         : {}),
     },
-  };
+  });
 
   try {
-    const response = await fetch(
-      `https://graph.facebook.com/v25.0/${phoneNumberId}/messages`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      }
-    );
+    const endpoint = `https://graph.facebook.com/v25.0/${phoneNumberId}/messages`;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    };
 
-    const data = await response.json().catch(() => ({}));
+    let response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(
+        buildPayload(finalTemplateName, finalLanguageCode, computedParams)
+      ),
+    });
+    let data = await response.json().catch(() => ({}));
+
+    if (!response.ok && finalTemplateName !== "hello_world") {
+      console.warn("Custom template failed, trying hello_world fallback:", {
+        status: response.status,
+        metaError: data?.error || data,
+      });
+
+      const fallbackRes = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(buildPayload("hello_world", "en_US", [])),
+      });
+      const fallbackData = await fallbackRes.json().catch(() => ({}));
+
+      if (fallbackRes.ok) {
+        return res.status(200).json({
+          ok: true,
+          fallbackUsed: true,
+          templateError: data?.error?.message || "Template not approved yet",
+          data: fallbackData,
+        });
+      }
+      data = fallbackData;
+      response = fallbackRes;
+    }
+
     if (!response.ok) {
       console.error("Meta WhatsApp Error:", {
         status: response.status,
