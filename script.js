@@ -293,10 +293,22 @@ async function handleEmailLogin(event) {
   if (!supabaseClient) return showToast("Supabase connection missing. Check URL & Key.");
   const btn = document.getElementById("emailLoginBtn");
   if (btn) btn.disabled = true;
+
   try {
-    const { data, error } = await supabaseClient.functions.invoke("send-otp", { body: { email: emailInput } });
-    if (error || !data?.ok) showToast("OTP Error: " + (error?.message || data?.error || "Could not send email"));
-    else {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-otp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify({ email: emailInput })
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data?.ok) {
+      showToast(`OTP Error (${res.status}): ${data?.error || "Could not send email"}`);
+    } else {
       pendingOtpEmail = emailInput;
       const targetEl = document.getElementById("otpTargetEmail");
       if (targetEl) targetEl.textContent = emailInput;
@@ -304,7 +316,8 @@ async function handleEmailLogin(event) {
       showToast("6-digit OTP sent to " + emailInput + ". Check Gmail!");
     }
   } catch (err) {
-    console.error("Send OTP error:", err); showToast("Could not send Gmail OTP.");
+    console.error("Send OTP error:", err);
+    showToast("OTP Error: Failed to reach Edge Function");
   } finally {
     if (btn) btn.disabled = false;
   }
