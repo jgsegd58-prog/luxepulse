@@ -3,13 +3,17 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: "Method not allowed" });
   }
 
-  const token = process.env.WHATSAPP_TOKEN;
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || "1477852982081006";
+  const token =
+    process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN;
+  const phoneNumberId =
+    process.env.WHATSAPP_PHONE_NUMBER_ID || "1477852982081006";
   const envTemplateName = process.env.WHATSAPP_TEMPLATE_NAME;
   const envLanguageCode = process.env.WHATSAPP_TEMPLATE_LANG;
 
   if (!token) {
-    return res.status(500).json({ ok: false, error: "WHATSAPP_TOKEN missing on server" });
+    return res
+      .status(500)
+      .json({ ok: false, error: "WHATSAPP_TOKEN missing on server" });
   }
 
   const {
@@ -25,11 +29,21 @@ export default async function handler(req, res) {
   let cleanTo = String(to || "").replace(/\D/g, "");
   if (cleanTo.length === 10) cleanTo = `91${cleanTo}`;
   if (!cleanTo) {
-    return res.status(400).json({ ok: false, error: "Missing recipient phone" });
+    return res
+      .status(400)
+      .json({ ok: false, error: "Missing recipient phone" });
   }
 
-  const finalTemplateName = (templateName || envTemplateName || "hello_world").trim();
-  const finalLanguageCode = (languageCode || envLanguageCode || "en_US").trim();
+  const finalTemplateName = (
+    templateName ||
+    envTemplateName ||
+    "hello_world"
+  ).trim();
+  const finalLanguageCode = (
+    languageCode ||
+    envLanguageCode ||
+    "en_US"
+  ).trim();
   const paramsToSend = Array.isArray(bodyParams) ? bodyParams : [];
 
   const payload = {
@@ -70,7 +84,7 @@ export default async function handler(req, res) {
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      console.error("Meta WhatsApp 400/Error:", {
+      console.error("Meta WhatsApp Error:", {
         status: response.status,
         phoneNumberId,
         template: finalTemplateName,
@@ -80,7 +94,7 @@ export default async function handler(req, res) {
       });
       return res.status(response.status).json({
         ok: false,
-        error: data?.error?.message || data,
+        error: data?.error?.message || "Authentication Error",
         code: data?.error?.code,
         meta: { reference, total, paymentId },
       });
@@ -91,7 +105,7 @@ export default async function handler(req, res) {
     console.error("WhatsApp fetch exception:", err);
     return res.status(500).json({
       ok: false,
-      error: err.message || "WhatsApp API request failed",
+      error: err instanceof Error ? err.message : "WhatsApp API request failed",
     });
   }
 }
