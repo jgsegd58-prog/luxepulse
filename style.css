@@ -57,7 +57,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .search-wrap { position: relative; flex: 1; max-width: 420px; }
 .search-wrap input { width: 100%; padding: 11px 42px 11px 16px; border-radius: 30px; background: #111827; border: 1px solid var(--line); color: white; outline: none; font-size: .85rem; }
 .search-wrap input:focus { border-color: var(--cyan); }
-.search-wrap span { position: absolute; right: 15px; top: 5px; font-size: 1.5rem; color: var(--cyan); pointer-events: none; }
+.search-wrap span { position: absolute; right: 15px; top: 50%; transform: translateY(-50%); font-size: 1.35rem; color: var(--cyan); pointer-events: none; line-height: 1; }
 .header-actions { display: flex; align-items: center; gap: 9px; }
 .header-actions button { border: 1px solid var(--line); color: var(--text); background: #111827; border-radius: 25px; padding: 9px 13px; font-size: .78rem; }
 .header-actions button span { color: var(--cyan); font-weight: 800; }
