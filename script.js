@@ -295,7 +295,7 @@ async function handleEmailLogin(event) {
   if (btn) btn.disabled = true;
 
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-otp`, {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-gmail-otp`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
