@@ -8,10 +8,10 @@ export default async function handler(req, res) {
   const phoneNumberId =
     process.env.WHATSAPP_PHONE_NUMBER_ID || "1477852982081006";
   const envTemplateName = (
-    process.env.WHATSAPP_TEMPLATE_NAME || "luxepulse_order_alert"
+    process.env.WHATSAPP_TEMPLATE_NAME || "luxepulse_ord"
   ).trim();
   const envLanguageCode = (
-    process.env.WHATSAPP_TEMPLATE_LANG || "en"
+    process.env.WHATSAPP_TEMPLATE_LANG || "en_US"
   ).trim();
 
   if (!token) {
@@ -110,9 +110,21 @@ export default async function handler(req, res) {
     });
     let data = await response.json().catch(() => ({}));
 
-    if (!response.ok && finalTemplateName !== "hello_world") {
+    if (response.ok) {
+      return res.status(200).json({
+        ok: true,
+        fallbackUsed: false,
+        templateUsed: finalTemplateName,
+        languageUsed: finalLanguageCode,
+        data,
+      });
+    }
+
+    if (finalTemplateName !== "hello_world") {
       console.warn("Custom template failed, trying hello_world fallback:", {
         status: response.status,
+        template: finalTemplateName,
+        language: finalLanguageCode,
         metaError: data?.error || data,
       });
 
@@ -127,32 +139,28 @@ export default async function handler(req, res) {
         return res.status(200).json({
           ok: true,
           fallbackUsed: true,
+          templateUsed: "hello_world",
           templateError: data?.error?.message || "Template not approved yet",
           data: fallbackData,
         });
       }
+
+      console.error("Fallback hello_world also failed:", {
+        status: fallbackRes.status,
+        metaError: fallbackData?.error || fallbackData,
+      });
       data = fallbackData;
       response = fallbackRes;
     }
 
-    if (!response.ok) {
-      console.error("Meta WhatsApp Error:", {
-        status: response.status,
-        phoneNumberId,
-        template: finalTemplateName,
-        language: finalLanguageCode,
-        to: cleanTo,
-        metaError: data?.error || data,
-      });
-      return res.status(response.status).json({
-        ok: false,
-        error: data?.error?.message || "Authentication Error",
-        code: data?.error?.code,
-        meta: { reference, total, paymentId },
-      });
-    }
-
-    return res.status(200).json({ ok: true, data });
+    return res.status(response.status || 400).json({
+      ok: false,
+      error: data?.error?.message || "WhatsApp template send failed",
+      code: data?.error?.code,
+      template: finalTemplateName,
+      language: finalLanguageCode,
+      meta: { reference, total, paymentId },
+    });
   } catch (err) {
     console.error("WhatsApp fetch exception:", err);
     return res.status(500).json({
