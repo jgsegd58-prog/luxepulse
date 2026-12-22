@@ -707,22 +707,6 @@ function saveOrderRequest(details, itemsSnapshot, totalAmount, status = "Request
   return writeStorage("lp_order_requests", orderRequests) ? order : null;
 }
 
-function buildWhatsAppFallbackUrl(order, details, itemsSnapshot, totalAmount, paymentId = "") {
-  const lines = itemsSnapshot.map(item => {
-    const product = getProduct(item.id);
-    return `- ${product?.name || "Item"} (${item.size}) x${item.quantity}`;
-  });
-  const text = [
-    `Order ${order.reference} - ${MERCHANT_NAME}`,
-    `Customer: ${details.name} (${details.phone})`,
-    `Total: ₹${Number(totalAmount || 0).toLocaleString("en-IN")}`,
-    `Payment: ${details.payment}${paymentId ? ` [${paymentId}]` : ""}`,
-    `Address: ${details.address}`,
-    ...lines
-  ].join("\n");
-  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
-}
-
 async function notifyWhatsAppBackend(details, reference, paymentId = "", itemsSnapshot = [], totalAmount = 0) {
   const phone = "91" + String(details.phone || "").replace(/\D/g, "").slice(-10);
   const enrichedItems = itemsSnapshot.map(item => {
@@ -747,15 +731,16 @@ async function finalizeSuccessfulOrder(details, paymentId = "") {
   if (!savedOrder) return showToast("Could not save order locally.");
 
   try {
-    await notifyWhatsAppBackend(details, savedOrder.reference, paymentId, itemsSnapshot, totalAmount);
+    const apiOut = await notifyWhatsAppBackend(details, savedOrder.reference, paymentId, itemsSnapshot, totalAmount);
     cart = []; saveCart(); renderCart(); syncProfileModalView(); closeModal("checkoutModal");
-    showToast(paymentId ? `Paid & sent via Meta API! ID: ${paymentId}` : "Order sent via Meta WhatsApp API!");
+    if (apiOut?.fallbackUsed) {
+      showToast("Order saved. Meta sent hello_world fallback (check template).");
+    } else {
+      showToast(paymentId ? `Paid & sent via Meta API! ID: ${paymentId}` : "Order sent via Meta WhatsApp API!");
+    }
   } catch (err) {
     console.warn("WhatsApp API call failed:", err);
-    const fallbackUrl = buildWhatsAppFallbackUrl(savedOrder, details, itemsSnapshot, totalAmount, paymentId);
-    cart = []; saveCart(); renderCart(); syncProfileModalView(); closeModal("checkoutModal");
-    showToast("Order saved. Opening WhatsApp fallback...");
-    window.open(fallbackUrl, "_blank", "noopener,noreferrer");
+    showToast("Order saved, but Meta API failed: " + (err?.message || "Unknown error"));
   }
 }
 
