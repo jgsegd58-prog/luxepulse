@@ -5,11 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080b14">
   <title>ShopLuxepulse | Official Store</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 </head>
 <body>
+
+<!-- App-style Splash Screen -->
+<div class="splash-screen" id="splashScreen" aria-label="ShopLuxepulse loading">
+  <div class="floating-item float-1"><img src="w1.jpg" alt="Watch" onerror="this.parentElement.style.display='none'"></div>
+  <div class="floating-item float-2"><img src="d1.jpg" alt="Dress" onerror="this.parentElement.style.display='none'"></div>
+  <div class="floating-item float-3"><img src="j1.jpg" alt="Shoes" onerror="this.parentElement.style.display='none'"></div>
+  <div class="floating-item float-4"><img src="b1.jpg" alt="Bag" onerror="this.parentElement.style.display='none'"></div>
+  <div class="splash-center">
+    <div class="splash-logo">ShopLux<span>epulse</span></div>
+    <div class="splash-tag">Official Store · Instant Checkout</div>
+    <button type="button" class="splash-skip" onclick="dismissSplashScreen()">Enter Store →</button>
+  </div>
+</div>
 
 <header class="topbar">
   <a class="brand" href="#top" onclick="event.preventDefault(); showHome();">
@@ -21,6 +34,7 @@
     <span>⌕</span>
   </div>
   <div class="header-actions">
+    <button type="button" id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle dark or light mode">☀️ Light</button>
     <button type="button" onclick="toggleWishlistView()" aria-label="Wishlist">♡ <span id="wishCount">0</span></button>
     <button type="button" onclick="toggleCart(true)" aria-label="Shopping bag">Bag <span id="cartCount">0</span></button>
     <button type="button" class="profile-trigger" onclick="openProfileModal()" aria-label="Account and Profile">
@@ -31,7 +45,7 @@
 </header>
 
 <section class="announcement">
-  <span>✦</span> ShopLuxepulse Official Store — Curated luxury &amp; direct checkout
+  <span>✦</span> ShopLuxepulse Official Store — Use code <strong>LUXE10</strong> for 10% off or <strong>FIRST100</strong> for ₹100 off
 </section>
 
 <main class="container" id="top">
@@ -53,6 +67,11 @@
     <button type="button" class="trust-item" onclick="jumpToCatalog()"><b>✦</b><span>Curated Catalog</span></button>
     <button type="button" class="trust-item" onclick="instantBuyFeatured()"><b>◇</b><span>Instant Buy Now</span></button>
     <button type="button" class="trust-item" onclick="openDirectSupport()"><b>↗</b><span>Direct Support</span></button>
+  </section>
+
+  <section id="recentlyViewedSection" class="recent-section hidden">
+    <h3>Recently Viewed</h3>
+    <div id="recentlyViewedGrid" class="recent-grid"></div>
   </section>
 
   <section id="shop" class="shop-section">
@@ -92,6 +111,12 @@
   <p>Crafted for everyday style.</p>
   <p class="copyright">© <span id="year"></span> ShopLuxepulse. All rights reserved.</p>
 </footer>
+
+<!-- Blinkit-style Floating Cart Pill -->
+<button type="button" id="floatingCartBar" class="floating-cart-bar hidden" onclick="toggleCart(true)">
+  <span id="floatingCartText">View cart · 0 items · ₹0</span>
+  <span>Open Bag →</span>
+</button>
 
 <!-- Account / Profile Modal -->
 <div class="modal hidden" id="profileModal" onclick="outsideClose(event,'profileModal')">
@@ -197,6 +222,7 @@
         <button type="button" class="secondary-btn" id="detailAddBtn">Add to Bag</button>
         <button type="button" class="primary-btn" id="detailBuyBtn">Buy Now →</button>
       </div>
+      <button type="button" class="secondary-btn full-btn" id="detailShareBtn">🔗 Copy Product Link</button>
     </div>
   </div>
 </div>
@@ -210,7 +236,12 @@
   </div>
   <div id="cartItems" class="cart-items"></div>
   <div class="cart-footer">
+    <div class="coupon-row">
+      <input id="couponInput" type="text" placeholder="Coupon (LUXE10 / FIRST100)">
+      <button type="button" class="secondary-btn" onclick="applyCouponCode()">Apply</button>
+    </div>
     <div class="cart-total"><span>Subtotal</span><strong id="cartSubtotal">₹0</strong></div>
+    <div class="cart-total"><span>Discount</span><strong id="cartDiscount">₹0</strong></div>
     <p class="muted small">Delivery charges, if any, will be confirmed by the store.</p>
     <button type="button" class="primary-btn full-btn" onclick="openCheckout()">Continue to Checkout →</button>
   </div>
@@ -222,14 +253,14 @@
     <button type="button" class="close-btn" onclick="closeModal('checkoutModal')">×</button>
     <span class="eyebrow">VERIFIED CHECKOUT</span>
     <h2>Checkout</h2>
-    <p class="muted small">Confirm your verified profile details to place your order.</p>
+    <p class="muted small" id="deliveryEstimateText">Est. Delivery: 3–5 days across India</p>
     <form id="checkoutForm">
       <label for="customerName">Full name</label>
       <input id="customerName" required maxlength="70" placeholder="Your name" oninput="clearFieldError(this)">
       <label for="customerPhone">Mobile number</label>
       <input id="customerPhone" required inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10-digit mobile number" oninput="clearFieldError(this)">
       <label for="customerAddress">Delivery address</label>
-      <textarea id="customerAddress" required maxlength="300" rows="3" placeholder="House no., street, area, city, pincode" oninput="clearFieldError(this)"></textarea>
+      <textarea id="customerAddress" required maxlength="300" rows="3" placeholder="House no., street, area, city, pincode" oninput="clearFieldError(this); toggleUpiPanel();"></textarea>
       <label for="paymentMethod">Preferred payment method</label>
       <select id="paymentMethod" onchange="toggleUpiPanel()">
         <option value="Razorpay (UPI / Cards / Netbanking)" selected>Razorpay (UPI / Cards / Netbanking)</option>
@@ -245,7 +276,7 @@
         </div>
       </div>
 
-      <div class="checkout-total"><span>Order subtotal</span><strong id="checkoutTotal">₹0</strong></div>
+      <div class="checkout-total"><span>Order total</span><strong id="checkoutTotal">₹0</strong></div>
       <button class="primary-btn full-btn" id="checkoutSubmitBtn" type="submit">Pay with Razorpay →</button>
       <button class="whatsapp-btn full-btn" type="button" onclick="sendWhatsAppOrder()">Send via WhatsApp</button>
       <p class="small muted disclaimer">Order requests require Gmail OTP login and a saved profile address.</p>
@@ -279,39 +310,54 @@
     </div>
 
     <div id="adminWorkspace" class="hidden">
-      <form id="addProductForm" onsubmit="handleAddProduct(event)">
-        <label for="newProdName">Product name</label>
-        <input id="newProdName" required maxlength="80" placeholder="e.g. Royal Leather Watch">
-
-        <label for="newProdCategory">Category</label>
-        <select id="newProdCategory">
-          <option value="Watches">Watches</option>
-          <option value="Dresses">Dresses</option>
-          <option value="Shoes">Shoes</option>
-          <option value="Bags">Bags</option>
-          <option value="Caps">Caps</option>
-        </select>
-
-        <label for="newProdPrice">Selling Price (₹)</label>
-        <input id="newProdPrice" type="number" required min="1" max="1000000" placeholder="e.g. 1999">
-
-        <label for="newProdComparePrice">Old / MRP Price (₹) (Optional)</label>
-        <input id="newProdComparePrice" type="number" min="1" max="1000000" placeholder="e.g. 2999">
-
-        <label for="newProdFile">Choose Photo from Gallery</label>
-        <input id="newProdFile" type="file" accept="image/*">
-
-        <label for="newProdImage">Or Image file name / URL (Optional)</label>
-        <input id="newProdImage" placeholder="e.g. w1.jpg or https://...">
-
-        <button type="submit" class="primary-btn full-btn" id="addProdSubmitBtn">+ Add Product</button>
-      </form>
-
-      <div class="admin-list-head">
-        <h3>Manage Products (<span id="adminProdCount">0</span>)</h3>
-        <button type="button" class="secondary-btn admin-mini-btn" onclick="loadProductsFromCloud()">Refresh</button>
+      <div class="admin-tabs">
+        <button type="button" class="primary-btn" onclick="switchAdminTab('products')">Products</button>
+        <button type="button" class="secondary-btn" onclick="switchAdminTab('orders')">Orders &amp; CSV</button>
       </div>
-      <div id="adminProductList" class="admin-product-list"></div>
+
+      <div id="adminProductsTab">
+        <form id="addProductForm" onsubmit="handleAddProduct(event)">
+          <label for="newProdName">Product name</label>
+          <input id="newProdName" required maxlength="80" placeholder="e.g. Royal Leather Watch">
+
+          <label for="newProdCategory">Category</label>
+          <select id="newProdCategory">
+            <option value="Watches">Watches</option>
+            <option value="Dresses">Dresses</option>
+            <option value="Shoes">Shoes</option>
+            <option value="Bags">Bags</option>
+            <option value="Caps">Caps</option>
+          </select>
+
+          <label for="newProdPrice">Selling Price (₹)</label>
+          <input id="newProdPrice" type="number" required min="1" max="1000000" placeholder="e.g. 1999">
+
+          <label for="newProdComparePrice">Old / MRP Price (₹) (Optional)</label>
+          <input id="newProdComparePrice" type="number" min="1" max="1000000" placeholder="e.g. 2999">
+
+          <label for="newProdFile">Choose Photo from Gallery</label>
+          <input id="newProdFile" type="file" accept="image/*">
+
+          <label for="newProdImage">Or Image file name / URL (Optional)</label>
+          <input id="newProdImage" placeholder="e.g. w1.jpg or https://...">
+
+          <button type="submit" class="primary-btn full-btn" id="addProdSubmitBtn">+ Add Product</button>
+        </form>
+
+        <div class="admin-list-head">
+          <h3>Manage Products (<span id="adminProdCount">0</span>)</h3>
+          <button type="button" class="secondary-btn admin-mini-btn" onclick="loadProductsFromCloud()">Refresh</button>
+        </div>
+        <div id="adminProductList" class="admin-product-list"></div>
+      </div>
+
+      <div id="adminOrdersTab" class="hidden">
+        <div class="admin-list-head">
+          <h3>Recorded Orders</h3>
+          <button type="button" class="secondary-btn admin-mini-btn" onclick="exportOrdersCSV()">Export CSV</button>
+        </div>
+        <div id="adminOrdersList" class="admin-product-list"></div>
+      </div>
     </div>
   </div>
 </div>
