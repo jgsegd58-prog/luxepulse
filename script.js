@@ -11,6 +11,11 @@ const RAZORPAY_KEY_ID = RAW_RAZORPAY_KEY_ID.trim().replace(/^Rzp_live_/i, "rzp_l
 const SUPABASE_URL = "https://ripucedednrgglbrozcx.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_IuOptncQzA6UzGE0MO-rQg_MBq2RLaE";
 
+const COUPONS = {
+  LUXE10: { type: "percent", value: 10, label: "10% OFF" },
+  FIRST100: { type: "flat", value: 100, label: "₹100 OFF" }
+};
+
 const supabaseClient =
   window.supabase &&
   SUPABASE_URL.startsWith("http") &&
@@ -79,6 +84,8 @@ function writeStorage(key, value) {
 let cart = readStorage("lp_cart", []);
 let wishlist = readStorage("lp_wishlist", []);
 let orderRequests = readStorage("lp_order_requests", []);
+let recentlyViewed = readStorage("lp_recently_viewed", []);
+let appliedCouponCode = readStorage("lp_coupon", "");
 let userProfile = readStorage("lp_user_profile", null);
 let pendingOtpEmail = "";
 let pendingCheckoutAfterGate = false;
@@ -86,6 +93,7 @@ let pendingCheckoutAfterGate = false;
 if (!Array.isArray(cart)) cart = [];
 if (!Array.isArray(wishlist)) wishlist = [];
 if (!Array.isArray(orderRequests)) orderRequests = [];
+if (!Array.isArray(recentlyViewed)) recentlyViewed = [];
 
 let currentCategory = "All";
 let currentSearch = "";
@@ -144,6 +152,36 @@ function clearAllCheckoutErrors() {
 }
 function saveCart() { writeStorage("lp_cart", cart); updateCounts(); }
 function saveWishlist() { writeStorage("lp_wishlist", wishlist); updateCounts(); }
+
+/* --- Theme (Dark / Light) & Splash Screen --- */
+function applyTheme(theme) {
+  const mode = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = mode;
+  document.body?.classList.toggle("light-theme", mode === "light");
+  try { localStorage.setItem("lp_theme", mode); } catch (_) {}
+  const btn = document.getElementById("themeToggleBtn");
+  if (btn) btn.textContent = mode === "dark" ? "☀️ Light" : "🌙 Dark";
+}
+
+function toggleTheme() {
+  const current = document.documentElement.dataset.theme || "dark";
+  applyTheme(current === "dark" ? "light" : "dark");
+}
+
+function dismissSplashScreen() {
+  const splash = document.getElementById("splashScreen");
+  if (!splash || splash.dataset.dismissed === "1") return;
+  splash.dataset.dismissed = "1";
+  splash.classList.add("splash-hide");
+  setTimeout(() => splash.classList.add("hidden"), 450);
+}
+
+function initSplashScreen() {
+  const splash = document.getElementById("splashScreen");
+  if (!splash) return;
+  splash.addEventListener("click", dismissSplashScreen);
+  setTimeout(dismissSplashScreen, 1800);
+}
 
 function getInitials(nameOrEmail) {
   const clean = String(nameOrEmail || "U").trim();
@@ -398,17 +436,40 @@ async function saveProfileAddress() {
   if (pendingCheckoutAfterGate) { pendingCheckoutAfterGate = false; closeModal("profileModal"); proceedToCheckoutModal(); }
 }
 
+function getOrderStageIndex(status = "") {
+  const s = String(status).toLowerCase();
+  if (s.includes("deliver")) return 2;
+  if (s.includes("pack") || s.includes("dispatch") || s.includes("paid")) return 1;
+  return 0;
+}
+
 function renderProfileOrders() {
   const listEl = document.getElementById("profileOrdersList");
   if (!listEl) return;
   listEl.innerHTML = orderRequests.length
-    ? orderRequests.map(order => `
-        <div class="order-card-item">
-          <div><strong>${escapeHTML(order.reference)}</strong> · ${money(order.total)}</div>
-          <div class="muted">${escapeHTML(order.status || "Order request")}</div>
-          ${order.paymentId ? `<div class="muted">Pay ID: ${escapeHTML(order.paymentId)}</div>` : ""}
-        </div>`).join("")
+    ? orderRequests.map(order => {
+        const stage = getOrderStageIndex(order.status);
+        const steps = ["Placed", "Packed", "Delivered"];
+        const timeline = steps.map((label, idx) =>
+          `<span class="order-step ${idx <= stage ? "active" : ""}">${label}</span>`
+        ).join("");
+        return `
+          <div class="order-card-item">
+            <div class="order-card-top">
+              <strong>${escapeHTML(order.reference)}</strong> · ${money(order.total)}
+              <button type="button" class="mini-copy-btn" onclick="copyOrderRef('${escapeHTML(order.reference)}')">Copy Ref</button>
+            </div>
+            <div class="muted">${escapeHTML(order.status || "Order request")}</div>
+            <div class="order-timeline">${timeline}</div>
+            ${order.paymentId ? `<div class="muted">Pay ID: ${escapeHTML(order.paymentId)}</div>` : ""}
+          </div>`;
+      }).join("")
     : `<p class="muted small">No orders placed yet.</p>`;
+}
+
+function copyOrderRef(ref) {
+  copyTextSafe(ref);
+  showToast(`Copied ${ref}`);
 }
 
 function prefillCheckoutFromProfile() {
@@ -438,16 +499,17 @@ function openDirectSupport() {
 }
 
 async function loadProductsFromCloud() {
-  if (!supabaseClient) { renderProducts(); renderCart(); renderWishlist(); return; }
+  if (!supabaseClient) { renderProducts(); renderRecentlyViewed(); renderCart(); renderWishlist(); return; }
   const { data, error } = await supabaseClient.from("products").select("*").order("id", { ascending: false });
   if (error) {
     console.error("Supabase load error:", error);
     showToast("DB Error: " + (error.message || error.code || "Unknown"));
-    renderProducts(); return;
+    renderProducts(); renderRecentlyViewed(); return;
   }
   products = Array.isArray(data) && data.length > 0 ? data : [...FALLBACK_PRODUCTS];
-  renderProducts(); renderCart(); renderWishlist();
-  if (isAdminUnlocked) renderAdminProducts();
+  renderProducts(); renderRecentlyViewed(); renderCart(); renderWishlist();
+  if (isAdminUnlocked) { renderAdminProducts(); renderAdminOrders(); }
+  openProductFromUrlIfPresent();
 }
 
 function getVisibleProducts() {
@@ -490,6 +552,53 @@ function renderProducts(targetId = "productGrid", list = getVisibleProducts()) {
 
   const count = document.getElementById("resultCount");
   if (count && targetId === "productGrid") count.textContent = `${list.length} products`;
+}
+
+function recordRecentlyViewed(id) {
+  const numId = Number(id);
+  recentlyViewed = [numId, ...recentlyViewed.filter(item => Number(item) !== numId)].slice(0, 8);
+  writeStorage("lp_recently_viewed", recentlyViewed);
+  renderRecentlyViewed();
+}
+
+function renderRecentlyViewed() {
+  const section = document.getElementById("recentlyViewedSection");
+  const strip = document.getElementById("recentlyViewedGrid");
+  if (!section || !strip) return;
+  const items = recentlyViewed.map(id => getProduct(id)).filter(Boolean);
+  section.classList.toggle("hidden", items.length === 0);
+  strip.innerHTML = items.map(product => `
+    <div class="recent-chip" onclick="openProduct(${product.id})">
+      <img src="${escapeHTML(product.image)}" alt="${escapeHTML(product.name)}" loading="lazy">
+      <div>
+        <div class="recent-title">${escapeHTML(product.name)}</div>
+        <div class="recent-price">${money(product.price)}</div>
+      </div>
+    </div>`).join("");
+}
+
+function shareProductLink(id) {
+  const prod = getProduct(id);
+  if (!prod) return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("product", String(prod.id));
+  const shareUrl = url.toString();
+  copyTextSafe(shareUrl);
+  if (navigator.share) {
+    navigator.share({ title: prod.name, text: `${prod.name} - ${money(prod.price)}`, url: shareUrl }).catch(() => {});
+  }
+  showToast("Product link copied!");
+}
+
+function openProductFromUrlIfPresent() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const prodId = Number(params.get("product") || 0);
+    if (prodId && getProduct(prodId)) {
+      dismissSplashScreen();
+      openProduct(prodId);
+    }
+  } catch (_) {}
 }
 
 function filterCategory(category, button) {
@@ -564,6 +673,7 @@ function renderDetailSlide() {
   const product = detailCategoryItems[detailIndex];
   if (!product) return;
   activeProduct = product; setDetailZoom(false);
+  recordRecentlyViewed(product.id);
 
   const imgEl = document.getElementById("detailImage");
   imgEl.src = product.image; imgEl.alt = product.name;
@@ -581,6 +691,8 @@ function renderDetailSlide() {
 
   document.getElementById("detailAddBtn").onclick = () => { addToCart(product.id, sizeSelect.value); closeModal("productModal"); };
   document.getElementById("detailBuyBtn").onclick = () => { addToCart(product.id, sizeSelect.value); closeModal("productModal"); openCheckout(); };
+  const shareBtn = document.getElementById("detailShareBtn");
+  if (shareBtn) shareBtn.onclick = () => shareProductLink(product.id);
 }
 
 function openProduct(id) {
@@ -623,15 +735,63 @@ function changeQuantity(id, size, amount) {
   saveCart(); renderCart();
 }
 function removeCartItem(id, size) { cart = cart.filter(item => !(Number(item.id) === Number(id) && item.size === size)); saveCart(); renderCart(); }
-function getCartTotal() { return cart.reduce((total, item) => total + ((getProduct(item.id)?.price || 0) * item.quantity), 0); }
+function getCartSubtotal() { return cart.reduce((total, item) => total + ((getProduct(item.id)?.price || 0) * item.quantity), 0); }
+
+function getDiscountAmount(subtotal = getCartSubtotal()) {
+  const code = String(appliedCouponCode || "").trim().toUpperCase();
+  const coupon = COUPONS[code];
+  if (!coupon || subtotal <= 0) return 0;
+  if (coupon.type === "percent") return Math.round(subtotal * (coupon.value / 100));
+  return Math.min(subtotal, Number(coupon.value || 0));
+}
+
+function getCartTotal() {
+  const sub = getCartSubtotal();
+  return Math.max(0, sub - getDiscountAmount(sub));
+}
+
+function applyCouponCode() {
+  const input = document.getElementById("couponInput");
+  const code = String(input?.value || "").trim().toUpperCase();
+  if (!code) {
+    appliedCouponCode = "";
+    writeStorage("lp_coupon", "");
+    renderCart();
+    return showToast("Coupon cleared");
+  }
+  if (!COUPONS[code]) return showToast("Invalid coupon. Try LUXE10 or FIRST100");
+  appliedCouponCode = code;
+  writeStorage("lp_coupon", code);
+  renderCart();
+  showToast(`Applied ${code} (${COUPONS[code].label})`);
+}
+
+function getDeliveryEstimateText(address = "") {
+  const text = String(address || "").toLowerCase();
+  if (text.includes("jaipur") || text.includes("sanganer") || text.includes("malpura")) {
+    return "Est. Delivery: 1–2 days (Jaipur / Sanganer)";
+  }
+  return "Est. Delivery: 3–5 days across India";
+}
+
 function updateCounts() {
   const cartCount = cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
   const cEl = document.getElementById("cartCount"); const wEl = document.getElementById("wishCount");
   if (cEl) cEl.textContent = cartCount; if (wEl) wEl.textContent = wishlist.length;
+
+  const floatingBar = document.getElementById("floatingCartBar");
+  const floatingText = document.getElementById("floatingCartText");
+  if (floatingBar) floatingBar.classList.toggle("hidden", cartCount === 0);
+  if (floatingText) floatingText.textContent = `View cart · ${cartCount} item${cartCount > 1 ? "s" : ""} · ${money(getCartTotal())}`;
 }
+
 function renderCart() {
-  const container = document.getElementById("cartItems"); const total = getCartTotal();
+  const container = document.getElementById("cartItems");
+  const subtotal = getCartSubtotal();
+  const discount = getDiscountAmount(subtotal);
+  const total = Math.max(0, subtotal - discount);
   if (!container) return;
+
   container.innerHTML = cart.length
     ? cart.map(item => {
         const product = getProduct(item.id);
@@ -652,10 +812,18 @@ function renderCart() {
           </div>`;
       }).join("")
     : `<div class="empty-state">Your shopping bag is empty.<br>Explore the collection to add products.</div>`;
-  const sub = document.getElementById("cartSubtotal"); const chk = document.getElementById("checkoutTotal");
-  if (sub) sub.textContent = money(total); if (chk) chk.textContent = money(total);
+
+  const sub = document.getElementById("cartSubtotal");
+  const discEl = document.getElementById("cartDiscount");
+  const chk = document.getElementById("checkoutTotal");
+  const couponInput = document.getElementById("couponInput");
+  if (couponInput && appliedCouponCode && !couponInput.value) couponInput.value = appliedCouponCode;
+  if (sub) sub.textContent = money(subtotal);
+  if (discEl) discEl.textContent = discount > 0 ? `-${money(discount)} (${appliedCouponCode})` : money(0);
+  if (chk) chk.textContent = money(total);
   updateCounts();
 }
+
 function toggleCart(open) {
   const drawer = document.getElementById("cartDrawer"); const overlay = document.getElementById("cartOverlay");
   if (!drawer || !overlay) return;
@@ -668,6 +836,8 @@ function toggleUpiPanel() {
   document.getElementById("upiBox")?.classList.toggle("hidden", !method.startsWith("UPI ("));
   const submitBtn = document.getElementById("checkoutSubmitBtn");
   if (submitBtn) submitBtn.textContent = method.startsWith("Razorpay") ? "Pay with Razorpay →" : "Place Order Request →";
+  const etaEl = document.getElementById("deliveryEstimateText");
+  if (etaEl) etaEl.textContent = getDeliveryEstimateText(document.getElementById("customerAddress")?.value || userProfile?.addressBook?.address || "");
 }
 function copyUpiId() { copyTextSafe(UPI_ID); showToast(`Copied UPI ID: ${UPI_ID}`); }
 function openUpiApp() {
@@ -702,7 +872,17 @@ function validateCustomer(details) {
 }
 
 function saveOrderRequest(details, itemsSnapshot, totalAmount, status = "Request pending confirmation", paymentId = "") {
-  const order = { reference: "SLP-" + Date.now().toString().slice(-8), date: new Date().toISOString(), email: userProfile?.email || "", customer: details, items: itemsSnapshot, total: totalAmount, status, paymentId };
+  const order = {
+    reference: "SLP-" + Date.now().toString().slice(-8),
+    date: new Date().toISOString(),
+    email: userProfile?.email || "",
+    coupon: appliedCouponCode || "",
+    customer: details,
+    items: itemsSnapshot,
+    total: totalAmount,
+    status,
+    paymentId
+  };
   orderRequests.unshift(order);
   return writeStorage("lp_order_requests", orderRequests) ? order : null;
 }
@@ -722,6 +902,7 @@ function buildPersonalWhatsAppUrl(orderRef, details, itemsSnapshot, totalAmount,
     `Name: ${details.name}`,
     `Phone: ${details.phone}`,
     `Address: ${details.address}`,
+    appliedCouponCode ? `Coupon: ${appliedCouponCode}` : "",
     `Payment: ${details.payment || "Order Request"}`,
     paymentId ? `Payment ID: ${paymentId}` : "",
     "Items:",
@@ -742,6 +923,8 @@ function finalizeSuccessfulOrder(details, paymentId = "") {
   const waUrl = buildPersonalWhatsAppUrl(savedOrder.reference, details, itemsSnapshot, totalAmount, paymentId);
 
   cart = [];
+  appliedCouponCode = "";
+  writeStorage("lp_coupon", "");
   saveCart();
   renderCart();
   syncProfileModalView();
@@ -784,12 +967,79 @@ function syncAdminView() {
   const lockBox = document.getElementById("adminLockBox"); const workspace = document.getElementById("adminWorkspace");
   if (!lockBox || !workspace) return;
   lockBox.classList.toggle("hidden", isAdminUnlocked); workspace.classList.toggle("hidden", !isAdminUnlocked);
-  if (isAdminUnlocked) renderAdminProducts();
+  if (isAdminUnlocked) { renderAdminProducts(); renderAdminOrders(); }
 }
 function unlockAdmin() {
   const entered = (document.getElementById("adminPinInput")?.value || "").trim();
   if (entered === ADMIN_PIN) { isAdminUnlocked = true; syncAdminView(); showToast("Admin unlocked"); }
   else showToast("Wrong PIN");
+}
+
+function switchAdminTab(tab) {
+  const prodPanel = document.getElementById("adminProductsTab");
+  const ordersPanel = document.getElementById("adminOrdersTab");
+  if (prodPanel) prodPanel.classList.toggle("hidden", tab !== "products");
+  if (ordersPanel) ordersPanel.classList.toggle("hidden", tab !== "orders");
+  if (tab === "orders") renderAdminOrders();
+}
+
+function renderAdminOrders() {
+  const listEl = document.getElementById("adminOrdersList");
+  if (!listEl) return;
+  if (!orderRequests.length) {
+    listEl.innerHTML = `<p class="muted small">No orders recorded yet.</p>`;
+    return;
+  }
+  listEl.innerHTML = orderRequests.map((order, idx) => `
+    <div class="admin-item">
+      <div>
+        <strong>${escapeHTML(order.reference)}</strong> · ${money(order.total)}
+        <span>${escapeHTML(order.customer?.name || "")} (${escapeHTML(order.customer?.phone || "")}) · ${escapeHTML(order.status || "")}</span>
+      </div>
+      <div class="admin-item-actions">
+        <button type="button" onclick="cycleOrderStatus(${idx})">Next Stage</button>
+      </div>
+    </div>`).join("");
+}
+
+function cycleOrderStatus(index) {
+  const order = orderRequests[index];
+  if (!order) return;
+  const current = String(order.status || "").toLowerCase();
+  if (current.includes("deliver")) order.status = "Request pending confirmation";
+  else if (current.includes("pack") || current.includes("dispatch") || current.includes("paid")) order.status = "Delivered";
+  else order.status = "Packed & Dispatched";
+  writeStorage("lp_order_requests", orderRequests);
+  renderAdminOrders();
+  renderProfileOrders();
+  showToast(`Updated ${order.reference}: ${order.status}`);
+}
+
+function exportOrdersCSV() {
+  if (!orderRequests.length) return showToast("No orders to export");
+  const rows = [
+    ["Reference", "Date", "Customer", "Phone", "Address", "Coupon", "Total", "Status", "PaymentID"],
+    ...orderRequests.map(o => [
+      o.reference || "",
+      o.date || "",
+      o.customer?.name || "",
+      o.customer?.phone || "",
+      o.customer?.address || "",
+      o.coupon || "",
+      o.total || 0,
+      o.status || "",
+      o.paymentId || ""
+    ])
+  ];
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `shopluxepulse-orders-${Date.now()}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("Orders CSV exported");
 }
 
 function startEditProduct(id) {
@@ -880,6 +1130,11 @@ document.addEventListener("DOMContentLoaded", async function() {
   const yearEl = document.getElementById("year");
   if (yearEl) yearEl.textContent = new Date().getFullYear();
 
+  let savedTheme = "dark";
+  try { savedTheme = localStorage.getItem("lp_theme") || "dark"; } catch (_) {}
+  applyTheme(savedTheme);
+  initSplashScreen();
+
   document.getElementById("checkoutForm")?.addEventListener("submit", function(event) {
     event.preventDefault();
     const details = getCustomerDetails();
@@ -897,5 +1152,5 @@ document.addEventListener("DOMContentLoaded", async function() {
   }
 
   renderProfileHeader(); prefillCheckoutFromProfile(); loadProductsFromCloud();
-  renderCart(); renderWishlist(); toggleUpiPanel(); updateCounts();
+  renderRecentlyViewed(); renderCart(); renderWishlist(); toggleUpiPanel(); updateCounts();
 });
