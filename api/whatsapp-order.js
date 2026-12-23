@@ -13,6 +13,7 @@ export default async function handler(req, res) {
   const envLanguageCode = (
     process.env.WHATSAPP_TEMPLATE_LANG || "en_US"
   ).trim();
+  const envParamCount = Number(process.env.WHATSAPP_TEMPLATE_PARAMS);
 
   if (!token) {
     return res
@@ -55,7 +56,7 @@ export default async function handler(req, res) {
     ? `${customer?.payment || "Paid"} (${paymentId})`
     : customer?.payment || "Pending";
 
-  const computedParams =
+  const allParams =
     Array.isArray(bodyParams) && bodyParams.length
       ? bodyParams
       : [
@@ -67,6 +68,12 @@ export default async function handler(req, res) {
           paymentStatus,
           customer?.address || "N/A",
         ];
+
+  let computedParams = allParams;
+  if (Number.isFinite(envParamCount) && envParamCount >= 0) {
+    computedParams =
+      envParamCount === 0 ? [] : allParams.slice(0, envParamCount);
+  }
 
   const finalTemplateName = (templateName || envTemplateName).trim();
   const finalLanguageCode = (languageCode || envLanguageCode).trim();
