@@ -707,41 +707,48 @@ function saveOrderRequest(details, itemsSnapshot, totalAmount, status = "Request
   return writeStorage("lp_order_requests", orderRequests) ? order : null;
 }
 
-async function notifyWhatsAppBackend(details, reference, paymentId = "", itemsSnapshot = [], totalAmount = 0) {
-  const phone = "91" + String(details.phone || "").replace(/\D/g, "").slice(-10);
-  const enrichedItems = itemsSnapshot.map(item => {
+function buildPersonalWhatsAppUrl(orderRef, details, itemsSnapshot, totalAmount, paymentId = "") {
+  const lines = itemsSnapshot.map(item => {
     const product = getProduct(item.id);
-    return { id: item.id, name: product?.name || "", size: item.size, quantity: item.quantity, price: product?.price || 0 };
+    const name = product?.name || `Item #${item.id}`;
+    const qty = Number(item.quantity || 1);
+    const price = Number(product?.price || 0);
+    return `- ${name} (${item.size}) x${qty} = ${money(price * qty)}`;
   });
-  const res = await fetch("/api/whatsapp-order", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ to: phone, reference, email: userProfile?.email || "", customer: details, items: enrichedItems, total: totalAmount, paymentId })
-  });
-  const out = await res.json().catch(() => ({}));
-  const errMsg = typeof out?.error === "string" ? out.error : (out?.error?.message || out?.message || `HTTP ${res.status}`);
-  if (!res.ok || out?.ok === false) throw new Error(errMsg);
-  return out;
+
+  const message = [
+    `New Order - ${MERCHANT_NAME}`,
+    `Ref: ${orderRef}`,
+    `Name: ${details.name}`,
+    `Phone: ${details.phone}`,
+    `Address: ${details.address}`,
+    `Payment: ${details.payment || "Order Request"}`,
+    paymentId ? `Payment ID: ${paymentId}` : "",
+    "Items:",
+    ...lines,
+    `Total: ${money(totalAmount)}`
+  ].filter(Boolean).join("\n");
+
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 
-async function finalizeSuccessfulOrder(details, paymentId = "") {
+function finalizeSuccessfulOrder(details, paymentId = "") {
   const itemsSnapshot = cart.map(item => ({ ...item }));
   const totalAmount = getCartTotal();
   const statusText = paymentId ? `Paid via Razorpay (${paymentId})` : "Request pending confirmation";
   const savedOrder = saveOrderRequest(details, itemsSnapshot, totalAmount, statusText, paymentId);
   if (!savedOrder) return showToast("Could not save order locally.");
 
-  try {
-    const apiOut = await notifyWhatsAppBackend(details, savedOrder.reference, paymentId, itemsSnapshot, totalAmount);
-    cart = []; saveCart(); renderCart(); syncProfileModalView(); closeModal("checkoutModal");
-    if (apiOut?.fallbackUsed) {
-      showToast("Order saved. Meta sent hello_world fallback (check template).");
-    } else {
-      showToast(paymentId ? `Paid & sent via Meta API! ID: ${paymentId}` : "Order sent via Meta WhatsApp API!");
-    }
-  } catch (err) {
-    console.warn("WhatsApp API call failed:", err);
-    showToast("Order saved, but Meta API failed: " + (err?.message || "Unknown error"));
-  }
+  const waUrl = buildPersonalWhatsAppUrl(savedOrder.reference, details, itemsSnapshot, totalAmount, paymentId);
+
+  cart = [];
+  saveCart();
+  renderCart();
+  syncProfileModalView();
+  closeModal("checkoutModal");
+
+  showToast(paymentId ? `Paid! Opening WhatsApp (${paymentId})...` : "Order saved! Opening WhatsApp...");
+  window.open(waUrl, "_blank", "noopener,noreferrer");
 }
 
 function startRazorpayPayment(details) {
