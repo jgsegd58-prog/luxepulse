@@ -153,7 +153,6 @@ function clearAllCheckoutErrors() {
 function saveCart() { writeStorage("lp_cart", cart); updateCounts(); }
 function saveWishlist() { writeStorage("lp_wishlist", wishlist); updateCounts(); }
 
-/* --- Theme (Dark / Light) & Splash Screen --- */
 function applyTheme(theme) {
   const mode = theme === "light" ? "light" : "dark";
   document.documentElement.dataset.theme = mode;
